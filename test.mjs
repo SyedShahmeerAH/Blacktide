@@ -1,0 +1,308 @@
+import {advance} from './src/flight.js'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {Game,move,rayBox,blocks,spawns,dist,zone,input} from './src/sim.js'
+import {Room} from './src/net.js'
+import {Hub} from './lan/hub.js'
+import {EventEmitter} from 'node:events'
+const humans=[{name:'Alpha',gun:0},{name:'Beta',gun:1}]
+test('spawn safety and all roster sizes',()=>{
+ for(let n=1;n<=12;n++)for(let f of [true,false]){
+ const g=new Game(Array(n).fill(humans[0]),0,f)
+ assert.equal(new Set(g.players.map(p=>p.x+' '+p.z)).size,f?12:n)
+ for(let s of spawns)assert(!blocks.some(o=>Math.abs(o.x-s.x)<o.w/2+.38&&Math.abs(o.z-s.z)<o.d/2+.38))
+ }
+})
+test('collision, blocked fire, headshots, reload, and respawn',()=>{
+ let g=new Game(humans,1,false),[p,q]=g.players
+ g.time=4
+ Object.assign(p,{x:11,z:49,a:0,b:0})
+ Object.assign(q,{x:11,z:41})
+ for(let j=0;j<60;j++)g.step(1/60,[{a:0,b:0,fire:true,ads:true,v:1}])
+ assert.equal(q.armor,50);assert(p.z>=46.87);assert(p.mag<30)
+ for(let j=0;j<125;j++)g.step(1/60,[{reload:true}])
+ assert.equal(p.mag,30)
+ Object.assign(p,{x:0,z:49})
+ Object.assign(q,{x:0,z:44})
+ for(let j=0;j<38;j++)g.step(1/60,[{a:0,b:0,fire:true,ads:true}])
+ assert.equal(p.k,1);assert.equal(q.hp,0)
+ for(let j=0;j<188;j++)g.step(1/60,[])
+ assert.equal(q.hp,100)
+ assert.equal(input({v:10,u:NaN}).v,1)
+})
+test('zone, bot simulation, and both end states',()=>{
+ assert(zone(5)>zone(40)&&zone(40)>zone(90))
+ for(let mode of [0,1]){
+ let g=new Game(humans,mode,true)
+ for(let i=0;!g.done&&i<12000;i++){
+ g.step(1/60,[])
+ if(!(i%3))assert(JSON.stringify(g.snap()).length<16000)
+ }
+ assert(g.done);assert(g.players.some(p=>p.k>0))
+ assert(g.players.every(p=>Number.isFinite(p.x+p.z+p.hp+p.y)))
+ }
+})
+test('LAN room protocol carries host frames, guest inputs, and disconnects',async()=>{
+ const hub=new Hub(),next=()=>new Promise(r=>setImmediate(r))
+ globalThis.document={documentElement:{hasAttribute:()=>true}}
+ globalThis.location={host:'lan.local'}
+ globalThis.WebSocket=class{
+ constructor(url){
+ const socket=this.socket=new EventEmitter()
+ this.readyState=socket.readyState=1;this.bufferedAmount=socket.bufferedAmount=0
+ socket.send=data=>queueMicrotask(()=>this.onmessage({data}))
+ socket.close=()=>this.close()
+ queueMicrotask(()=>hub.open(socket,...url.split('/').slice(-3)))
+ }
+ send(data){queueMicrotask(()=>this.socket.emit('message',Buffer.from(data)))}
+ close(){this.readyState=this.socket.readyState=3;this.socket.emit('close');this.onclose()}
+ }
+ let a=[],b=[]
+ const host=new Room('',humans[0],()=>host.broadcast({type:'lobby',players:humans}),e=>a.push(e),assert.fail)
+ await next()
+ const guest=new Room(host.code,humans[1],()=>{},e=>b.push(e),assert.fail)
+ await next()
+ assert.equal(host.members.size,1);assert.deepEqual(guest.lobby.players,humans)
+ let g=new Game(humans,0,false)
+ host.started=true;host.broadcast({type:'start',id:1,s:g.snap()})
+ await next()
+ guest.send({type:'input',i:{v:1,crouch:true}})
+ await next()
+ assert.equal(a[0].i.v,1);assert(a[0].i.crouch)
+ g.time=1;for(let k=0;k<4;k++)g.step(1/60,[{},a[0].i]);host.broadcast({type:'frame',s:g.snap()})
+ await next();assert.equal(b.length,2);assert(b[1].s.players[1].duck>.25);assert(dist(b[1].s.players[1],b[0].s.players[1])>.05)
+ guest.send({type:'action',act:'slot',value:2});await next()
+ assert.deepEqual(a.at(-1),{type:'action',act:'slot',value:2})
+ guest.close();await next();assert.equal(host.members.size,0);host.close()
+ assert.equal(hub.rooms.size,0)
+})
+import {burst,cast,obscured,size} from './src/ordnance.js'
+import {pose,skeleton,Ragdoll} from './src/body.js'
+function duel(){
+ const g=new Game(humans,0,false)
+ g.time=5
+ const [a,b]=g.players
+ Object.assign(a,{x:0,z:49,a:0,b:0});Object.assign(b,{x:0,z:45,a:Math.PI,b:0})
+ return [g,a,b]
+}
+test('grenade stock, single-use input, match snapshots, and timed detonation',()=>{
+ const [g,a,b]=duel(),i=input({kind:0,seq:1,a:0,b:0})
+ for(let n=0;n<75;n++)g.step(1/60,[i])
+ assert.equal(g.bombs.length,1);assert.equal(a.stock[0],1)
+ let shot=JSON.parse(JSON.stringify(g.snap()))
+ assert.equal(shot.bombs[0].k,0)
+ for(let n=0;n<42;n++)g.step(1/60,[i])
+ assert.equal(g.bombs.length,0);assert.equal(a.stock[0],1);assert(g.events.some(e=>e[0]==='burst'))
+ assert.equal(input({kind:-4}).kind,-1)
+})
+test('frag respects solid cover, awards an elimination and applies an impulse',()=>{
+ let [g,a,b]=duel()
+ Object.assign(b,{x:11,z:43})
+ burst(g,{x:11,y:.1,z:47,k:0,id:0})
+ assert.equal(b.armor,50);assert.equal(b.hp,100)
+ burst(g,{x:10,y:.1,z:42,k:0,id:0})
+ assert.equal(b.hp,0);assert.equal(a.k,1);assert(b.impulse[1]>1)
+ burst(g,{x:0,y:.1,z:49,k:0,id:0})
+ assert.equal(a.k,1)
+})
+test('flash attenuates when facing away, is occluded, denies bot attacks, and ends',()=>{
+ const [g,a,b]=duel()
+ let q={x:0,y:.1,z:47,k:1,id:0}
+ b.a=0;burst(g,q)
+ assert(a.blind>b.blind);assert(!g.ai(a,.016).fire)
+ Object.assign(b,{x:11,z:43,blind:0})
+ burst(g,{...q,x:11})
+ assert.equal(b.blind,0)
+ for(let j=0;j<211;j++)g.step(1/60,[])
+ assert(g.time>a.blind)
+})
+test('smoke is shared, blocks vision but allows gunfire, then dissipates',()=>{
+ let [g,a,b]=duel()
+ b.z=37
+ burst(g,{x:0,y:.1,z:43,k:2,id:0})
+ g.time+=1
+ assert(obscured(g.clouds,g.time,a,b))
+ assert.equal(g.snap().clouds.length,1)
+ g.ai(a,.016);assert(!g.brain[0].target)
+ a.a=0;a.b=0;g.fire(a,{ads:true});advance(g,.06);assert(b.armor<50)
+ for(let j=0;j<611;j++)g.step(1/60,[])
+ assert.equal(g.clouds.length,0);assert(!obscured(g.clouds,g.time,a,b))
+})
+test('ragdolls settle without breaking torso constraints or sinking through the floor',()=>{
+ for(let a of [0,1.3,-2]){
+ let p={...duel()[1],a,impulse:[1.6,2,3]},points=pose(skeleton(),p,1,.31)
+ const rag=new Ragdoll(p,points),length=points[1].distanceTo(points[0])
+ for(let i=0;i<180;i++)rag.tick(1/60)
+ assert(rag.slept);assert(points.every(v=>v.y>0&&Number.isFinite(v.x+v.y+v.z)))
+ assert(points[1].y<.51);assert(Math.abs(length-points[1].distanceTo(points[0]))<.045)
+ }
+})
+
+import {eye,ViewMotion} from './src/motion.js'
+import {hints,mapKey,defaults,restore,normalize} from './src/controls.js'
+import {exposure} from './src/flash.js'
+
+test('crouch transitions, blocks sprint, moves the eyes, hitbox and throw origin together',()=>{
+ const [g,p,q]=duel()
+ const down=input({crouch:true,run:true})
+ assert(down.crouch)
+ for(let i=0;i<15;i++)move(q,down,1/60)
+ assert.equal(q.duck,1)
+ assert(eye(q)<1.04)
+ const crown=pose(skeleton(),q,1)[2].y
+ assert(crown<1.3&&crown>eye(q))
+ g.fire(p,{ads:true});advance(g,.03);assert.equal(q.armor,50)
+ p.b=Math.atan2(eye(q)-eye(p)-.16,4)
+ g.fire(p,{ads:true});advance(g,.03);assert(q.armor<50)
+ cast(g,q,1);assert(Math.abs(g.bombs[0].y-eye(q)+.1)<.001)
+ for(let i=0;i<12;i++)move(q,{...down,v:1},1/60)
+ assert(q.moving===1&&Math.hypot(q.vx,q.vz)<2.5)
+ for(let i=0;i<15;i++)move(q,{},1/60)
+ assert(q.duck===0&&q.moving===0)
+})
+test('low cover protects a crouched operator from aimed fire and flash',()=>{
+ const [g,p,q]=duel()
+ Object.assign(p,{x:1,z:40,a:0,b:0})
+ Object.assign(q,{x:1,z:35,a:Math.PI,duck:1})
+ p.b=Math.atan2(eye(q)-eye(p)-.2,5)
+ g.fire(p,{ads:true});advance(g,.03);assert.equal(q.armor,50)
+ burst(g,{k:1,id:0,x:1,y:1.2,z:39});assert(q.blind<0)
+ q.duck=0;p.b=0;g.fire(p,{ads:true});advance(g,.03);assert(q.armor<50)
+})
+test('movement accelerates, brakes and stops stepping against cover',()=>{
+ const [,p]=duel()
+ Object.assign(p,{x:11,z:49})
+ move(p,{v:1,run:true},1/60)
+ assert(p.vz<0&&p.vz>-2)
+ for(let i=0;i<10;i++)move(p,{v:1,run:true},1/60)
+ assert.equal(p.moving,2)
+ for(let i=0;i<45;i++)move(p,{v:1,run:true},1/60)
+ let end=p.stride
+ for(let i=0;i<30;i++)move(p,{v:1,run:true},1/60)
+ assert.equal(p.moving,0);assert.equal(p.stride,end)
+ const view=new ViewMotion()
+ view.impulse(.3);view.update(p,.016,1,.2,false)
+ assert(Number.isFinite(view.pitch+view.yaw+view.y))
+})
+test('ankle planting and sprint recovery, joint geometry stays finite across stances',()=>{
+ const [,p]=duel()
+ Object.assign(p,{moving:2,vz:-8})
+ delete p.vx
+ for(let duck of [0,.5,1]){
+ p.duck=duck
+ const joints=skeleton()
+ for(let k=0;k<60;k++){
+ pose(joints,p,1,2*Math.PI*k/60)
+ assert(joints.every(v=>Number.isFinite(v.x+v.y+v.z)))
+ if(k<17)assert(Math.abs(joints[11].y-.207)<.001)
+ }
+ }
+})
+test('bindings swap, survive storage, update HUD hints and reject invalid codes',()=>{
+ const b=restore()
+ assert.equal(normalize('ControlRight'),'ControlLeft')
+ assert.equal(mapKey(b,'flash','KeyG'),'frag')
+ mapKey(b,'crouch','Mouse3');mapKey(b,'run','KeyZ')
+ assert.equal(hints(b).grenades[0],'Q')
+ assert.equal(hints(b).names.crouch,'M4')
+ assert.equal(mapKey(b,'run','Escape'),false)
+ assert.equal(mapKey(b,'__proto__','KeyR'),false)
+ assert.equal(new Set(Object.values(b)).size,Object.keys(defaults).length)
+ assert.deepEqual(restore(JSON.parse(JSON.stringify(b))),b)
+ assert.deepEqual(restore(),defaults)
+})
+test('retinal response fades without oscillation, ghost clears at expiry',()=>{
+ const strong=exposure(1,1,4,.91),weak=exposure(1,1,4,.1)
+ assert(strong.veil>weak.veil)
+ let last=1
+ for(let i=0;i<=60;i++){
+ const t=exposure(1+i*.05,1,4,.91)
+ assert(t.veil<=last&&t.veil>=0);last=t.veil
+ }
+ assert(exposure(3,1,4,.91).ghost>0)
+ assert.deepEqual(exposure(4,1,4,.91),{veil:0,ghost:0})
+})
+
+test('projectiles take time, can miss a moving target and stop at cover',()=>{
+ const g=new Game(humans,1,false),[p,q]=g.players
+ g.time=5
+ Object.assign(p,{x:-18,z:50,a:Math.PI/2,b:0})
+ Object.assign(q,{x:18,z:50})
+ g.fire(p,{ads:true})
+ assert.equal(q.armor,50)
+ advance(g,1/60)
+ assert.equal(g.bullets.length,1);assert.equal(g.traces.length,1)
+ assert(g.bullets[0].y<1.598);assert.equal(q.hp,100)
+ q.z=48
+ for(let k=0;k<13;k++)advance(g,1/60)
+ assert.equal(q.armor,50)
+ q.z=50;g.fire(p,{ads:true});advance(g,.06)
+ assert.equal(q.armor,50);advance(g,.07)
+ assert(q.armor<50);assert.equal(g.bullets.length,0)
+ Object.assign(p,{x:11,z:49,a:0,b:0})
+ Object.assign(q,{x:11,z:42,armor:50,hp:100})
+ g.fire(p,{ads:true});advance(g,.1)
+ assert.equal(q.armor,50);assert(g.events.some(e=>e[0]==='impact'&&Math.abs(e[4]-46.5)<.001))
+})
+test('slot magazines, pistol choice, reload cancel, inspection and shotgun pellets',()=>{
+ const g=new Game([{name:'Rook',gun:4,pistol:7},humans[1]],1,false),p=g.players[0]
+ g.time=4;g.fire(p,{})
+ assert.equal(g.bullets.length,8);assert.equal(p.mag,6)
+ p.reload=.5;assert(g.action(0,'slot',1))
+ assert.equal(p.reload,0);assert.equal(p.mag,8)
+ assert(g.action(0,'inspect'));assert.equal(p.inspectAt,4)
+ g.fire(p,{})
+ assert.equal(p.inspectAt,-9)
+ assert(g.action(0,'slot',0));assert.equal(p.mag,6)
+ assert(g.action(0,'slot',1));assert.equal(p.mag,7)
+ assert(!g.action(0,'slot',3));assert(!g.action(0,'buy',8))
+})
+test('knife can slash, thrust or miss, and cannot hit through a solid',()=>{
+ const g=new Game(humans,1,false),[p,q]=g.players
+ g.time=4;Object.assign(p,{x:0,z:49,a:0,b:0})
+ Object.assign(q,{x:0,z:46.86,armor:0})
+ g.action(0,'slot',2);g.fire(p,{})
+ assert.equal(q.hp,100)
+ g.fire(p,{ads:true});assert.equal(q.hp,11);assert.equal(p.heavy,true)
+ q.z=47.65;g.fire(p,{});assert.equal(q.hp,0);assert.equal(p.cash,2700)
+ assert.equal(g.bullets.length,0)
+ q.hp=100
+ blocks.push({x1:-1,x2:1,z1:48.05,z2:48.15,h:3})
+ try{g.fire(p,{ads:true});assert.equal(q.hp,100)}finally{blocks.pop()}
+})
+test('Strike validates purchases, ready checks, allies, survival, payouts and first to three',()=>{
+ const g=new Game([...humans,humans[0]],2,false,1),[p,q,r]=g.players
+ assert.equal(g.phase,'buy');assert.equal(p.gun,6);assert(!g.action(0,'slot',0))
+ assert(!g.action(0,'buy',5));assert.equal(p.cash,1200)
+ assert(g.action(0,'buy',1));assert.equal(p.cash,50)
+ assert(!g.action(0,'buy',1));assert(!g.action(0,'buy',10))
+ assert(g.action(1,'buy',7));assert(g.action(1,'buy',9))
+ assert(!g.action(1,'buy',9));assert.equal(q.armor,50)
+ g.action(0,'ready');g.step(.1,[]);assert.equal(g.phase,'buy')
+ for(let i=0;i<3;i++){
+ for(const a of g.players)g.action(a.id,'ready')
+ g.step(.02,[]);assert.equal(g.phase,'live')
+ assert(!g.action(2,'buy',9));g.hurt(r,1000,p);assert.equal(r.hp,100)
+ g.hurt(q,1000,p);g.step(.02,[]);assert.equal(g.phase,'post')
+ assert.equal(g.scores[0],i+1)
+ if(i===2)break
+ g.time=g.deadline;g.step(.02,[])
+ assert.equal(g.phase,'buy');assert.equal(p.gun,1);assert.equal(q.gun,6);assert(!q.armor)
+ assert(p.cash>=2650);assert.equal(g.bullets.length,0)
+ }
+ assert(g.done);assert.equal(g.winner,0)
+})
+test('all maps have safe starts, working navigation and synchronized round timers',()=>{
+ const counts=new Set()
+ for(let i=0;i<3;i++){
+ const g=new Game([humans[0]],2,true,i)
+ counts.add(blocks.length)
+ for(const s of [...spawns,...g.players])assert(!blocks.some(o=>Math.abs(o.x-s.x)<o.w/2+.38&&Math.abs(o.z-s.z)<o.d/2+.38))
+ const start=g.players.map(p=>({...p}))
+ g.time=g.deadline;g.step(.02,[])
+ assert.equal(g.phase,'live');assert.equal(g.snap().map,i)
+ for(let j=0;j<100;j++)g.step(1/60,[])
+ assert(g.players.filter((p,n)=>dist(p,start[n])>2).length>=8)
+ }
+ assert.equal(counts.size,3)
+})

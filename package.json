@@ -1,0 +1,23 @@
+{
+  "name": "blacktide",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fontsource/anton": "5.2.6",
+    "@fontsource/barlow": "5.2.6",
+    "@fontsource/barlow-condensed": "5.2.6",
+    "esbuild": "0.25.9",
+    "peerjs": "1.5.5",
+    "three": "0.180.0",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^0.1.80"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test.mjs",
+    "previews": "node previews.mjs",
+    "bench": "node bench.mjs current 125"
+  }
+}

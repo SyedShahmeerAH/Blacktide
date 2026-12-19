@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#091418"><title>BLACKTIDE | Tactical FPS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Cpath fill='%23ff6625' d='M1 5h48l-6 9H7zM10 19h30L25 45z'/%3E%3C/svg%3E">
+<style>/*css*/</style></head>
+<body>
+<div id="stage"><canvas id="world"></canvas><canvas id="hud"></canvas>
+<div id="mobile" hidden><div id="pad"><i></i></div>
+<div class="nades"><button data-key="G">FRAG</button><button data-key="Q">FLASH</button><button data-key="X">SMOKE</button></div>
+<div class="belt"><button data-key="primary">1</button><button data-key="sidearm">2</button><button data-key="blade">3</button></div>
+<button data-key="buy">BUY</button><button data-key="inspect">VIEW</button>
+<button data-key="crouch">LOW</button><button data-key="fire" class="fire">FIRE</button><button data-key="ads">ADS</button><button data-key="reload">R</button><button data-key="jump">↑</button><button data-key="pause">Ⅱ</button></div>
+</div>
+<div id="home">
+<div class="cover"></div><canvas id="rain"></canvas>
+<header>
+<svg class="brand" viewBox="0 0 60 48" aria-label="Blacktide" fill="currentColor"><path d="M0 2h60L46 24H35l9-14H5zM9 16h24L22 33zM24 36l5-8h14L30 48z"/></svg>
+<nav><button class="active" data-act="home">Play</button><button data-act="loadout">Loadout</button><button data-act="operator">Operator</button><button data-act="career">Career</button></nav>
+<div class="tools"><button data-act="sound" title="Toggle audio" aria-label="Toggle audio"></button><button data-act="settings" title="Settings" aria-label="Settings" data-icon="settings"></button>
+<button class="profile" data-act="name" title="Change callsign"><span class="avatar"></span><span id="username"></span><span data-icon="pen"></span></button></div>
+</header>
+<main>
+<div id="identity"><div class="kicker"><i></i> Operation Breakwater</div>
+<h1 aria-label="Blacktide"><canvas id="title"></canvas></h1>
+<div class="subline">Last operator standing</div></div>
+<div class="actions">
+<div class="matchPick"><button id="mode" data-act="modes"><span id="modeIcon"></span><div><b id="modeTitle"></b><span id="meta"></span></div><span data-icon="change"></span></button><button id="region" data-act="maps">Map</button></div>
+<button class="primary deploy" data-act="deploy"><span>Deploy</span><span data-icon="fast"></span></button>
+<button class="outline" data-act="private"><span data-icon="group"></span>Private Match</button>
+</div>
+</main>
+<footer><button data-act="controls"><span data-icon="keyboard"></span>Controls</button><button data-act="full"><span data-icon="full"></span>Fullscreen</button>
+<span class="signal"><span data-icon="signal"></span><span id="status">System ready</span></span></footer>
+</div>
+<div id="overlay" hidden></div><div id="toast" hidden></div>
+<!--code--></body></html>
