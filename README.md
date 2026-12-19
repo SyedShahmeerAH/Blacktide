@@ -1,0 +1,95 @@
+# Blacktide
+
+[Play in the browser](https://blacktide-drop-79.silkenbench64.chatgpt.site)
+
+Blacktide is an original multiplayer first-person shooter for desktop and touch browsers. Choose **Map** for Port Kestrel, Sunfall or Frostline. Select the mode next to it, then **Deploy** for bots or **Private Match** for a room with up to 12 players. Everyone should use the same build.
+
+| Mode | Win condition | Equipment |
+| --- | --- | --- |
+| Strike | Two teams, first to three round wins | Buy for 18 seconds or press Ready to start when everyone is ready |
+| Battle Royale | Survive the shrinking zone | Set your loadout in the lobby and buy during play |
+| Free For All | Reach 10 kills or lead after three minutes | Set your loadout in the lobby and buy during play |
+
+## Strike
+
+You start with $1,200, a P-12 and an Edge knife. A Kite-9 costs $1,150. Alternatively, a Titan pistol and body armor use the whole starting budget. Winning earns $2,300 and other rounds pay $1,650. Eliminations add $300, $500 with the SMG or shotgun, and $1,000 with the knife. The balance caps at $12,000. Survivors keep their weapons, unspent grenades and remaining armor. Magazines refill between rounds. Defeated players keep cash and restart with the basic pistol and knife.
+
+A blue diamond marks a teammate. Friendly fire is disabled. Eliminate the other team or have more players alive after 85 seconds. Remaining health plus armor breaks ties, with equal totals drawing the round. A nine-round limit handles repeated draws.
+
+## Weapons and movement
+
+- Press 1 for your primary, 2 for a pistol and 3 for the knife. The mouse wheel cycles equipped slots. V inspects the current weapon. Switching cancels a reload and preserves each magazine.
+- B opens the shop. In Strike, shopping ends when the round goes live. In the other modes the match continues while you shop.
+- Left click slashes and right click thrusts. A thrust reaches farther and recovers more slowly. Equipping the knife increases movement speed.
+- Projectiles have travel time, gravity, distance falloff and separate body and head contacts. The host tests every trajectory segment for the earliest collision. The shotgun fires eight pellets. Short tracer segments display a sample of these paths. Moving, jumping and sustained fire widen spread. Aiming and crouching improve accuracy. Weapon values are fictional game balance settings.
+- On mobile, tap the cash button to buy or a weapon name to switch. Drag on the right or on FIRE to aim. Tap ADS to toggle sights. Select Edge for SLASH and STAB. The outer edge of the movement stick activates sprint. You can also enable touch controls manually in Settings.
+
+## Play and customize
+
+Open Controls from the lobby or pause menu. Select an action, then press a keyboard key or mouse button. Using an assigned button swaps the two actions. Esc cancels the change. Settings and bindings save in this browser when storage is available. Restore defaults returns all controls to their original assignments.
+
+- WASD moves. Shift sprints. Space jumps. Tap Ctrl or C to crouch and again to stand. Choose Hold in Controls for momentary crouch. Some browsers intercept Ctrl + W to close a tab. Tap Ctrl before moving or use C.
+- Aim with the mouse. Left click or E fires. Hold right click to use the sight. R reloads. Arrow keys turn the view without mouse capture.
+- G throws a frag. Q throws a flashbang. X throws smoke.
+- Tab shows scores. F toggles fullscreen. Esc opens the menu.
+- On touch screens, use the stick to move and drag to aim. Tap LOW for crouch and ADS for the sight.
+- Operator lets you preview standing, running, crouching and ragdoll physics. Drag to rotate.
+- Settings offers dimmer flashes and reduced camera motion. Use Adaptive graphics to adjust resolution automatically.
+
+## Build
+
+Install Node.js 20 or newer. From this directory run the following commands.
+
+```sh
+npm ci
+node --test test.mjs
+node build.mjs
+```
+
+Open `output/Blacktide.html` for the portable build or serve the contents of `dist/` from a static web server. The LAN build and its instructions are in `output/LAN/`. The included burst texture is ready to use. No C++ compiler is needed to build or play the game.
+
+Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallback for two tabs in one browser. Network restrictions may prevent peer connections. One player hosts the simulation and sends snapshots to guests. Keep the host tab active. The LAN package offers a local WebSocket relay for a trusted home network. See `lan/README.txt`.
+
+## Modules
+
+| Source | What to edit |
+| --- | --- |
+| `src/maps.js` and `src/paint.js` | Collision layouts, spawns, pickups and procedural materials |
+| `src/arsenal.js` and `src/shop.js` | Weapon handling, costs, magazine state and purchasing interface |
+| `src/flight.js` | Projectile paths, obstruction checks, hit volumes and melee |
+| `src/rounds.js` | Strike teams, buy timer, win conditions and payouts |
+| `src/motion.js` | Acceleration, braking, gait, crouch, view height, landing and camera motion |
+| `src/body.js` and `src/operator.js` | Moving joints, knee bends, boot planting, body mesh and ragdoll solver |
+| `src/scene.js` and `src/studio.js` | First-person weapon movement and the operator viewer |
+| `src/ordnance.js` and `src/sim.js` | Throw trajectory, cover, sight lines, blast damage, flash strength and crouching hit volumes |
+| `src/blast.js` and `src/effects.js` | Pooled blast sprites, ground dust, scorch marks, debris, sparks and smoke |
+| `src/flash.js` and `src/sound.js` | Flash recovery, afterimage, muffled audio, impact layers and footsteps |
+| `src/controls.js`, `src/app.js` and `src/hud.js` | Bindings, remapping UI, storage, input and on-screen prompts |
+| `src/software.js` | CPU fallback for systems without WebGL 2 |
+
+The modules use ES imports. Edit them in place and run the build again. The WebGL renderer shares textures, caps active explosion instances at six and batches fragments. In software mode, projected screen size controls character detail and the renderer clips transparent effects against the depth buffer. Adaptive mode can reduce internal resolution to keep movement smooth.
+
+Run `npm run previews` after editing the arenas to render three new map thumbnails. Run `npm run build` again to include them. The optional `npm run bench` measures a fixed CPU-rendered scene without vsync. Frame rates depend on the device, renderer and scene.
+
+## Optional effect generation
+
+The bundled `assets/burst.webp` contains 30 frames of an original volumetric render. The game reads the texture directly. To modify the density field and regenerate it, use a compiler with OpenMP and run from the project root after the normal build.
+
+```sh
+g++ -O3 -ffast-math -fopenmp tools/plume.cpp -o output/bake
+./output/bake
+node tools/encode.mjs
+node build.mjs
+```
+
+## Measure rendering cost
+
+```sh
+node bench.mjs current 240
+node bench.mjs burst 240
+node bench.mjs stress 240
+```
+
+The headless software benchmark uses a fixed camera path and eleven opponents. It skips 20 warm-up frames. The burst run repeats a nearby frag every 48 frames. The stress run adds smoke and three ragdolls. This measures scene rendering and excludes the HUD, networking, game simulation, browser compositing and hardware graphics. It cannot predict a particular device’s frame rate.
+
+For historical comparisons, place a copy of the previous build’s source folder in `output/v2/src` before running the v2 or v2burst benchmark. Historical versions are not required for the three commands above. The build writes dependency notices to `dist/licenses.txt`.
