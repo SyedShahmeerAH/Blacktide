@@ -10,8 +10,11 @@ import {Room} from './net.js'
 import {View} from './scene.js'
 import {hud,resize} from './hud.js'
 import {Retina} from './flash.js'
-import {sound,tone,blast,detonation,deafen,footfall} from './sound.js'
+import {drawLength} from './handling.js'
+import {equipmentSounds,sound,tone,blast,detonation,deafen,footfall} from './sound.js'
 import {$,icon,art} from './menu.js'
+import {primeMaterials} from './materials.js'
+primeMaterials()
 const lan=document.documentElement.hasAttribute('data-lan')
 const home=$('#home'),overlay=$('#overlay'),world=$('#world'),mobile=$('#mobile')
 let opt={map:0,pistol:6,toggleDuck:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,dim:matchMedia('(prefers-reduced-motion: reduce)').matches,quality:3,sens:100,fov:74,sound:true,gun:0,name:'Rook',mode:0,games:0,wins:0,kills:0,best:0,damage:0}
@@ -230,6 +233,7 @@ function launch(host){
  seq=0;kind=-1;sendCast=false;ending=0;me=state.players[myId];aim={a:me.a,b:me.b}
  fx={retina:new Retina(),canvas:world,steps:[],hurt:0,flash:0,msgTime:0,feed:[],hit:0,step:0,from:null}
  playing=true;finished=false;paused=false;clearInput();hide();home.hidden=true;mobile.hidden=!touch
+ view.warmSlots(me.slots)
  last=performance.now();frameTime=last;acc=0;lastNet=0;sendTick=0
  if(mode===2){fx.round=state.round;buyMenu()}else if(host)lock();else if(!touch)modal('ready','Match live','<p>Capture your mouse to start aiming.</p>'+btn('ready','Enter match','primary'),null)
  requestAnimationFrame(loop)
@@ -274,7 +278,6 @@ function events(ev){
  if(Math.hypot(e[2]-me.x,e[4]-me.z)<28)view.impact(e)
  }else if(kind==='slash'&&(local||dist(me,p)<6)){
  tone(0,2100,q?.32:.19,.38);if(e[3])tone(92,35,.25,.4,.04)
- }else if(kind==='switch'&&local){tone(0,2750,.13,.36);tone(0,4000,.09,.35,.1)
  }else if(kind==='bought'&&local){
  tone(866,1200,.13,.19)
  if(!game&&screen==='shop')buyMenu()
@@ -360,6 +363,7 @@ function loop(now){
  }
  let watch=me.hp<=0?state.players.find(q=>q.hp>0&&((room&&!mode)||(mode===2&&me.team===q.team))):null
  fx.watch=!!watch
+ if(!watch&&!screen)equipmentSounds(fx,me,state.time,drawLength)
  if(touch)refreshBelt()
  view.draw(state,watch||me,watch?{a:watch.a,b:watch.b}:i,dt,opt)
  hud(state,watch||me,fx,mode,touch)

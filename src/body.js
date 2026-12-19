@@ -1,3 +1,4 @@
+import {handling} from './handling.js'
 import {Vector3 as V} from 'three'
 import {blocks,clamp} from './sim.js'
 export const skeleton=()=>Array.from({length:15},()=>new V())
@@ -6,6 +7,7 @@ export const skeleton=()=>Array.from({length:15},()=>new V())
 // Analytic leg IK. The stance foot travels backwards as the pelvis advances.
 // The recovery foot folds at the knee before the next heel strike.
 export function pose(v,p,t,phase=p.stride||0,display=false){
+ const draw=p.drawAt!=null&&t-p.drawAt<.8?handling(p.gun,t-p.drawAt):null
  const crouch=p.duck||0,run=p.moving===2?1:0,walk=p.moving&&p.ground?1:0
  const vx=p.vx||0,vz=p.vz||0,speed=Math.hypot(vx,vz),weight=walk*(speed?clamp(speed/3.3,.3,1):1)
  const side=speed?(vx*Math.cos(p.a)+vz*Math.sin(p.a))/speed:0
@@ -31,6 +33,16 @@ export function pose(v,p,t,phase=p.stride||0,display=false){
  if(!i){v[j+2].set(.214-sweep*(p.heavy?.12:.335),c-.26+sweep*.18+raise*.43,chest-.36-sweep*(p.heavy?.25:.085))
  v[j+1].z-=sweep*.16}
  else v[j+2].set(-.22,c-.32,chest-.3)
+ }
+ if(draw&&!display){
+ const wrist=v[j+2]
+ wrist.y+=draw.y-draw.rise*.17
+ wrist.x+=draw.x*.64
+ if(i&&p.slot!==2){
+ wrist.z+=draw.support*(p.slot===0?.15:.05)
+ wrist.y-=draw.pull*.6+.082*draw.support
+ }
+ v[j+1].y+=draw.y*.6
  }
  if(display){
  v[j+1].set(s*.293,1.188,-.085)

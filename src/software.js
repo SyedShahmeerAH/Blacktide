@@ -19,21 +19,33 @@ function rgb(o,col){
 }
 function pixels(map,floor=false){
  if(!map?.image?.width)return null
- if(texCache.has(map))return texCache.get(map)
- let src=map.image
- if(floor){
- const o=document.createElement('canvas');o.width=o.height=2048
+ const prior=texCache.get(map)
+ if(prior&&prior.version===map.version)return prior
+ let src=map.image,shade=null
+ if(floor||map.userData.tile){
+ // Pre-mirror once. The hot path only needs a bit mask for repeating UVs.
+ const o=document.createElement('canvas');o.width=o.height=1024
  const g=o.getContext('2d',{willReadFrequently:true})
- g.fillStyle=g.createPattern(src,'repeat');g.scale(.2,.2);g.fillRect(0,0,10240,10240)
- g.setTransform(2048/107,0,0,2048/107,1024,1024)
- g.fillStyle='#514d4570';g.fillRect(-54,-54,108,108);g.shadowColor='#030810bc';g.shadowBlur=11
- for(let b of blocks){g.fillStyle='#15151199';g.fillRect(b.x1,b.z1,b.w,b.d)}
- g.shadowBlur=0;g.fillStyle='#08172b52'
+ for(const i of [-1,1])for(const j of [-1,1]){
+ g.setTransform(i,0,0,j,512,512);g.drawImage(src,0,0,512,512)
+ }
+ src=o
+ }
+ if(floor){
+ const o=document.createElement('canvas');o.width=o.height=1024
+ const g=o.getContext('2d',{willReadFrequently:true})
+ g.fillStyle='#fff';g.fillRect(0,0,1024,1024)
+ g.setTransform(1024/107,0,0,1024/107,512,512)
+ g.shadowColor='#000b';g.shadowBlur=8
+ for(let b of blocks){g.fillStyle='#171717';g.fillRect(b.x1,b.z1,b.w,b.d)}
+ g.shadowBlur=0;g.fillStyle='#13131358'
  for(let b of blocks){
  let a=b.h*.77,d=b.h*.57
  g.beginPath();g.moveTo(b.x1,b.z1);g.lineTo(b.x1+a,b.z1-d);g.lineTo(b.x2+a,b.z1-d);g.lineTo(b.x2+a,b.z2-d);g.lineTo(b.x2,b.z2);g.lineTo(b.x1,b.z2);g.fill()
  }
- src=o
+ const rgba=g.getImageData(0,0,1024,1024).data
+ shade=new Uint8Array(1024*1024)
+ for(let j=0;j<shade.length;j++)shade[j]=rgba[j*4]
  }
  let w=src.width,h=src.height
  if(!src.getContext){
@@ -41,7 +53,13 @@ function pixels(map,floor=false){
  o.getContext('2d').drawImage(src,0,0);src=o
  }
  let data=new Uint32Array(src.getContext('2d').getImageData(0,0,w,h).data.buffer)
- let tx={w,h,data};texCache.set(map,tx);return tx
+ let tx={w,h,data,shade,version:map.version,tile:map.userData.tile===true}
+ if(floor||tx.tile){
+ const mip=document.createElement('canvas');mip.width=mip.height=256
+ const context=mip.getContext('2d',{willReadFrequently:true})
+ context.imageSmoothingQuality='high';context.drawImage(src,0,0,256,256)
+ tx.small=new Uint32Array(context.getImageData(0,0,256,256).data.buffer)
+ };texCache.set(map,tx);return tx
 }
 const vertex=()=>({x:0,y:0,z:0,u:0,v:0})
 function transform(v,n,p,uv,m){
@@ -118,7 +136,15 @@ export class SoftRenderer{
  normal.fromArray(n,j*3).transformDirection(o.matrixWorld)
  light=.76+.46*Math.max(0,-.54*normal.x+.70*normal.y+.4*normal.z)+normal.y*.081
  }
- if(this.gun)light*=1.15
+ if(this.gun){
+ light*=1.07
+ if(m.metalness>.1){
+ const nd=.48*normal.x+.57*normal.y+.66*normal.z
+ const a=Math.max(0,nd),b=Math.max(0,-.84*normal.x+.53*normal.z)
+ const a3=a*a*a,b4=b*b*b*b
+ light+=m.metalness*(.32+2.8*a3*a3*a3*a3+1.32*b4*b4*b)
+ }
+ }
  const k=col?j*3:0
  this.r=shades[k]*light;this.g=shades[k+1]*light;this.b=shades[k+2]*light;this.tex=tx;this.zone=zone
  let fog=this.gun?0:Math.min(.68,Math.max(0,(a.z+b.z+d.z)/3-6)*.007)
@@ -198,20 +224,25 @@ export class SoftRenderer{
  }
  const tw=tex.w,th=tex.h
  if(this.floor){
- // The ground texture already includes lighting and AO. With zero roll
- // the reciprocal depth is constant across a whole row.
+ // Keep geometry shadows at map scale, surface grains at walking scale.
+ const shadow=tex.shade,pixels=tex.data
  if(Math.abs(dx)<1e-9){
- const k=2047/q
- u*=k;v*=k
- const su=du*k,sv=dv*k
- for(;i<=stop;i++,u+=su,v+=sv)if(q>z[i]){
- z[i]=q;buf[i]=tex.data[((v|0)<<11)+(u|0)]
+ const k=1023.99/q,su=du*k,sv=dv*k
+ let U=u*k,V=v*k
+ const data=q>.18?pixels:tex.small,size=q>.18?10:8,mask=(1<<size)-1,step=q>.18?11:2.75
+ for(;i<=stop;i++,U+=su,V+=sv)if(q>z[i]){
+ z[i]=q
+ const L=shadow[((V|0)<<10)|(U|0)]
+ const fg=data[(((V*step)&mask)<<size)|((U*step)&mask)]
+ buf[i]=L===255?fg:0xff000000|((((fg&0xff00ff)*L)>>>8)&0xff00ff)|((((fg&0xff00)*L)>>>8)&0xff00)
  }
- }else{
+ continue
+ }
  for(;i<=stop;i++,q+=dx,u+=du,v+=dv)if(q>z[i]){
- z[i]=q;const k=2047/q
- buf[i]=tex.data[(((v*k)|0)<<11)+((u*k)|0)]
- }
+ z[i]=q
+ const k=1023.99/q,U=u*k,V=v*k,L=shadow[((V|0)<<10)|(U|0)]
+ const fg=q>.18?pixels[(((V*11)&1023)<<10)|((U*11)&1023)]:tex.small[(((V*2.75)&255)<<8)|((U*2.75)&255)]
+ buf[i]=L===255?fg:0xff000000|((((fg&0xff00ff)*L)>>>8)&0xff00ff)|((((fg&0xff00)*L)>>>8)&0xff00)
  }
  continue
  }
@@ -231,7 +262,7 @@ export class SoftRenderer{
  if(q<=z[i])continue
  z[i]=q
  const inv=1/q
- let px=tex.data[((v*(th-1)*inv)|0)*tw+((u*(tw-1)*inv)|0)]
+ let px=tex.tile?tex.small[(((v*128*inv+128)&255)<<8)|((u*128*inv+128)&255)]:tex.data[((v*(th-1)*inv)|0)*tw+((u*(tw-1)*inv)|0)]
  buf[i]=0xff000000|Math.min(255,(px&255)*r+red)|Math.min(255,((px>>8)&255)*g+green)<<8|Math.min(255,((px>>16)&255)*b+blue)<<16
 
  }

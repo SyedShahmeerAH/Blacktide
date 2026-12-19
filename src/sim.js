@@ -116,7 +116,7 @@ export class Game{
  if(act==='slot'&&equip(p,value,this.time)){
  this.event('switch',index,p.gun);return true
  }
- if(act==='inspect'&&!p.reload&&this.time-p.inspectAt>1.2){p.inspectAt=this.time;return true}
+ if(act==='inspect'&&!p.reload&&this.time-p.inspectAt>1.2){p.drawAt=-9;p.inspectAt=this.time;return true}
  return false
  }
  event(...e){this.events.push(e)}
@@ -182,7 +182,7 @@ export class Game{
  continue
  }
  let i=p.bot?(t>0?this.ai(p,dt):{}):inputs[p.id]||{}
- if(!p.bot){p.a=i.a??p.a;p.b=i.b??p.b}
+ if(!p.bot){p.a=i.a??p.a;p.b=i.b??p.b;if(i.ads||i.fire)p.drawAt=-9}
  if(t<0)continue
  move(p,i,dt)
  if(!p.bot&&i.seq>0&&i.seq!==p.lastSeq){
@@ -203,7 +203,7 @@ export class Game{
  let g=guns[p.gun]
  p.cd-=dt;p.heat=Math.max(0,p.heat-dt*.96)
  if(p.reload>0){p.reload-=dt;if(p.reload<=0){p.reload=0;p.mag=g.mag;p.clips[p.slot]=g.mag}}
- else if((i.reload||!p.mag)&&p.mag<g.mag){p.reload=g.reload;this.event('reload',p.id)}
+ else if((i.reload||!p.mag)&&p.mag<g.mag){p.inspectAt=p.drawAt=-9;p.reload=g.reload;this.event('reload',p.id)}
  else if((i.fire||p.gun===8&&i.ads)&&p.cd<=0&&t-p.throwAt>.46)this.fire(p,i)
  }
  if(t<0)return

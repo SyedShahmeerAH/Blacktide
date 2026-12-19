@@ -7,12 +7,14 @@ globalThis.document={createElement:()=>createCanvas(1,1)}
 globalThis.innerWidth=1280;globalThis.innerHeight=720;globalThis.devicePixelRatio=1
 mkdirSync('output',{recursive:true})
 const images={}
-for(let f of ['sky.webp','operator.webp','burst.webp']){
+for(let f of ['fieldkit.webp','terrain.webp','facades.webp','sky.webp','operator.webp','burst.webp']){
  const img=await loadImage('assets/'+f)
  const c=images[f]=createCanvas(img.width,img.height)
  c.getContext('2d').drawImage(img,0,0)
 }
 TextureLoader.prototype.load=function(f,cb){const t=new CanvasTexture(images[f]);cb?.(t);return t}
+const {primeMaterials}=await import('./src/materials.js')
+primeMaterials()
 const {View}=await import('./src/scene.js')
 const c=createCanvas(1,1),ctx=c.getContext('2d')
 c.getContext=k=>k==='2d'?ctx:null

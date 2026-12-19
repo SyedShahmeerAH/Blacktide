@@ -14,7 +14,7 @@ export function obscured(clouds,t,a,b){
 }
 export function cast(g,p,k){
  if(!p.stock[k]||p.ready>g.time||p.hp<=0||g.time<0)return false
- p.stock[k]--;p.ready=g.time+.88;p.throwAt=g.time;p.safe=0
+ p.stock[k]--;p.ready=g.time+.88;p.drawAt=p.inspectAt=-9;p.throwAt=g.time;p.safe=0
  const angle=clamp(p.b+.145,-1.25,1.3),speed=17.5,flat=speed*Math.cos(angle)
  const obj={k,id:p.id,x:p.x,y:eye(p)-.1,z:p.z,vx:Math.sin(p.a)*flat+(p.vx||0)*.41,vy:Math.sin(angle)*speed+1.1,vz:-Math.cos(p.a)*flat+(p.vz||0)*.41,at:g.time+[1.85,1.28,1.48][k]}
  g.bombs.push(obj);g.event('cast',p.id,k);return true

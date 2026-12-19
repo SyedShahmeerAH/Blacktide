@@ -66,3 +66,23 @@ export function footfall(p,step,d=0,pan=0){
  tone(0,1180+Math.random()*850,.18,v*.31,.026,side)
  if(p.moving===2)tone(0,4210,.18,v*.13,.061,-side)
 }
+
+// Crossings are measured against the authoritative draw clock. Nothing is
+// scheduled beyond the current beat, so a second switch cuts the old one.
+export function equipmentSounds(fx,p,now,drawLength){
+ if(!p.hp||p.drawAt<-4||p.reload)return
+ const k=p.gun,t=(now-p.drawAt)/drawLength(k)
+ if(t<0||t>=1)return
+ const prev=fx.drawAt===p.drawAt&&fx.drawGun===k?fx.drawBeat:-1
+ fx.drawAt=p.drawAt;fx.drawGun=k;fx.drawBeat=t
+ const crossed=v=>prev<v&&t>=v
+ if(crossed(.02))tone(0,860,.16,.29)
+ if(k===8){
+ if(crossed(.27)){tone(0,3720,.24,.22);tone(2440,1560,.13,.043)}
+ if(crossed(.76))tone(0,720,.086,.23)
+ }else{
+ if(crossed(.3))tone(0,1410,.1,.21)
+ if(crossed(.5)){tone(0,2450,.091,.36);tone(145,57,.078,.19)}
+ if(crossed(.65)){tone(0,k>=6?5100:3980,.088,.29);tone(872,300,.05,.064)}
+ }
+}

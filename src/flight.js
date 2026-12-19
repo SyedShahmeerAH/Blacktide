@@ -30,7 +30,7 @@ function contact(game,b,dx,dy,dz){
 }
 export function shoot(game,p,i){
  const g=guns[p.gun]
- p.shot=game.time;p.safe=0;p.inspectAt=-9
+ p.shot=game.time;p.drawAt=-9;p.safe=0;p.inspectAt=-9
  if(p.gun===8){
  const heavy=!!i.ads
  p.swingAt=game.time;p.heavy=heavy;p.cd=heavy?.77:.37

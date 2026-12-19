@@ -1,3 +1,5 @@
+import {handling,animateParts} from './handling.js'
+import {finishKit,projectUV,cement,containerMap,elevation,floorMap,weather} from './materials.js'
 import {ViewMotion,eye} from './motion.js'
 import {Effects} from './effects.js'
 import {Operator} from './operator.js'
@@ -9,6 +11,7 @@ import {blocks,items,clamp,dist,arena,guns} from './sim.js'
 import * as P from './paint.js'
 const PI=Math.PI,V=T.Vector3,rand=P.rnd
 const cube=new T.BoxGeometry(),cyl=new T.CylinderGeometry(1,1,1,12),ball=new T.SphereGeometry(1,12,8),plane=new T.PlaneGeometry()
+const smallOval=new T.SphereGeometry(1,8,6)
 const matCache=new Map()
 function mat(c){
  if(typeof c==='object')return c
@@ -39,6 +42,7 @@ function combine(g,shadow=true){
  let a=groups.get(key)||[]
  let geo=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()
  geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inv,o.matrixWorld))
+ if(m.userData.span)projectUV(geo,m.userData.span)
  if(key==='solid'){
  let colors=new Float32Array(geo.attributes.position.count*3)
  for(let i=0;i<colors.length;i+=3)m.color.toArray(colors,i)
@@ -80,12 +84,14 @@ function bake(g){
  }
 }
 // Silhouette landmarks outside the playable boundary.
-function skyline(g,k,id){
+function skyline(g,k,id,hut){
  if(id===1){
  for(let x=-50;x<56;x+=9){
  const h=5+rand()*14
- box(g,rand()>.5?0xb6815c:0xdeb489,x,h/2,-79-rand()*10,10,h,12)
- if(rand()>.4)oval(g,0x63928b,x,h,-79,4.2,3.9,4.2)
+ const z=-79-rand()*10
+ box(g,rand()>.5?0xb6815c:0xdeb489,x,h/2,z,10,h,12)
+ side(g,hut[k%2],x,h/2,z+6.02,10,h,0)
+ if(rand()>.4)oval(g,0x63928b,x,h,z,4.2,3.9,4.2)
  }
  for(let x of [-41,-22,13,30]){
  let y=11+rand()*5
@@ -104,27 +110,26 @@ function skyline(g,k,id){
  oval(tower,0x2a686c,0,25.5,0,1.27,1.58,1.27)
  tube(tower,0x775a3d,0,27,0,.08,3)
  }else{
- for(let x=-65;x<=65;x+=11){
- let h=19+rand()*37
- const m=mesh(g,new T.ConeGeometry(1,1,6),0x778da2,x,h/2-4,-108,32,h,31)
- m.rotation.y=rand()
- mesh(g,new T.ConeGeometry(1,1,6),0xe6f5ff,x,h*.833-4,-108,11,h*.35,11).rotation.y=m.rotation.y
+ // Let the mountain panorama carry the distant silhouettes. Foreground
+ // ice fencing and the instrument field give a separate parallax layer.
+ for(let x=-52;x<52;x+=7){
+ box(g,0x394957,x,1.45,-56,.13,2.9,.16)
+ for(let j=0;j<3;j++)box(g,0x647986,x+3.5,1.52+.63*j,-56,7,.043,.05)
+ box(g,0xd05531,x,2.66,-56,.15,.23,.19)
  }
- const fir=new T.ConeGeometry(1,1,6)
- for(let x=-55;x<55;x+=5){
- const h=4+rand()*14,z=-59-rand()*11
- tube(g,0x434844,x,h*.19,z,.32,h*.4)
- for(let j=0;j<3;j++){
- let r=h*(.23-j*.04)
- mesh(g,fir,0x23413f,x,h*(.34+.2*j),z,r,h*.54,r)
- mesh(g,fir,0xd3e3ee,x,h*(.411+.2*j),z,r*.79,h*.44,r*.79)
- }}
  let a=group(g,k%2?-22:17,0,-65)
  for(let sign of [-1,1]){
  beam(a,0x424d59,[sign*6,0,0],[sign*1.6,20,0],.6)
  for(let j=0;j<5;j++)beam(a,0xa43826,[sign*(6-j*.9),j*4,0],[-sign*(5-j*.9),j*4+4,0],.24)
  }
- oval(a,0xd0e1eb,0,22,0,9,9,9)
+ oval(a,0xadbfca,0,22,0,9,9,9)
+ for(let j=0;j<18;j++){
+ const v=j*PI/9
+ const rad=8.94
+ box(a,0x455767,Math.sin(v)*rad,21.3,Math.cos(v)*rad,.10,1.29,.12)
+ }
+ tube(a,0x718392,0,21.86,0,9.04,.15)
+ tube(a,0xbc4931,0,20.86,0,8.99,.33)
  tube(a,0x394851,0,18,0,8.6,1.3)
  tube(a,0x8c4c36,0,31,0,.18,5)
  oval(a,bright(0xff511e),0,33.6,0,.34,.34,.34)
@@ -134,9 +139,13 @@ function environment(scene,soft){
  const ice=arena===2,sand=arena===1
  let all=group(scene);const steel=0x333d3f,yellow=0xe8a533,orange=0xbe4821
  const paint=['#99402a','#285866','#566448','#ba783a','#3e626c','#933e2f']
- let cargo=paint.map(c=>[tex(P.cargo(c)),tex(P.cargo(c,true))])
- let hut=[0,1].map(k=>tex(arena?P.facade(arena,k):P.siding(k))),wood=tex(P.crate())
- let ground=mesh(scene,plane,tex(arena?P.surface(arena):P.asphalt()),0,0,0,107,107);ground.rotation.x=-PI/2;ground.receiveShadow=true;ground.userData.floor=true
+ const cargo=paint.map((c,i)=>blocks.some(b=>b.type==='box'&&(b.paint%6===i||b.h>3&&(b.paint+2)%6===i))?
+ [tex(containerMap(P.cargo(c),false)),tex(containerMap(P.cargo(c,true),true))]:null)
+ const hut=[0,1].map(k=>tex(elevation(arena,k))),ends=[0,1].map(k=>tex(elevation(arena,k,true)))
+ const wood=tex(weather(P.crate())),concrete=tex(cement(arena))
+ const map=floorMap(arena)
+ const floor=soft?tex(map):new T.MeshStandardMaterial({map,roughness:.91,metalness:0,bumpMap:map,bumpScale:.008})
+ let ground=mesh(scene,plane,floor,0,0,0,107,107);ground.rotation.x=-PI/2;ground.receiveShadow=true;ground.userData.floor=true
  const ao=new T.MeshBasicMaterial({transparent:true,depthWrite:false,map:P.paint(128,128,(g)=>{
  for(let i=0;i<23;i++){g.fillStyle='#100b0c0a';g.fillRect(i,i,128-2*i,128-2*i)}
  })})
@@ -160,7 +169,7 @@ function environment(scene,soft){
  mesh(g,plane,ice?0xe7f3f8:sand?0xcd9e6d:steel,0,h,0,w,d).rotation.x=-PI/2
  for(let s of [-1,1]){
  side(g,hut[k%2],0,h/2,s*(d/2+.01),w,h,s>0?0:PI)
- side(g,hut[k%2],s*(w/2+.01),h/2,0,d,h,s*PI/2)
+ side(g,ends[k%2],s*(w/2+.01),h/2,0,d,h,s*PI/2)
  if(sand){
  box(g,0x8c5136,0,h*.9,s*(d/2+.08),w,.125,.2)
  for(let i=-w*.44;i<w*.47;i+=1)box(g,0x543822,i,h*.89,s*(d/2+.17),.18,.18,.38)
@@ -177,9 +186,13 @@ function environment(scene,soft){
  tube(g,steel,-2,h+1.9,.5,.052,3.8)
  tube(g,bright(0xff4422),-2,h+3.8,.5,.085,.18)
  }}else if(type==='wall'){
- box(g,sand?0xb07c51:0x95958d,0,h/2,0,w,h,d*.96)
+ box(g,concrete,0,h/2,0,w,h,d*.96)
  box(g,0x646362,0,.17,0,w,.34,d)
- for(let j=-w/2+.22;j<w/2;j+=.52)for(let s of [-1,1])box(g,yellow,j,.83,s*d*.49,.26,.42,.04).rotation.z=-.38
+ for(let s of [-1,1]){
+ box(g,steel,0,.786,s*d*.484,w,.318,.018)
+ for(let j=-w/2+.22;j<w/2-.12;j+=.52)box(g,yellow,j,.79,s*d*.498,.225,.306,.023).rotation.z=-.38
+ for(const t of [-1,1])box(g,steel,t*w*.32,.412,s*d*.487,w*.122,.113,.02)
+ }
  }else{
  box(g,wood,0,h/2,0,w,h,d)
  for(let s of [-1,1])box(g,0x3a3931,0,h+.012,s*d*.34,w,.026,.08)
@@ -193,7 +206,7 @@ function environment(scene,soft){
  for(let i=-1.8;i<2;i+=.8)box(g,yellow,x+i,.48,-52.71,.38,.22,.04)
  }
  if(arena){
- skyline(g,k,arena)
+ skyline(g,k,arena,hut)
  if(soft)bake(all)
  continue
  }
@@ -256,11 +269,50 @@ function carbine(){
  return combine(g,false)
 }
 export function weapon(k,soft,hands=true){
- let gun=new T.Group(),metal=P.metal()
- const mat=(color,roughness=.55)=>new T.MeshStandardMaterial({color,map:metal,roughness,metalness:.32})
- let black=mat(0x16191b),mid=mat(0x353b40),steel=mat(0x606365),accent=mat(k===0?0x696050:k===1?0x485659:k===3?0x8b4a35:k===4?0x474039:k===5?0x91a3a9:0x606647),glove=mat(0x242623),cloth=mat(0x454b3e),orange=mat(0xf47822)
- const part=(m,x,y,z,w,h,d,r=.003)=>soft&&Math.min(w,h,d)<.075?box(gun,m,x,y,z,w,h,d):mesh(gun,new RoundedBoxGeometry(w,h,d,1,r),m,x,y,z)
+ const main=new T.Group(),left=new T.Group(),slide=new T.Group(),mag=new T.Group()
+ let gun=main
+ const {black,mid,steel,accent,glove,grip,cloth,orange,edge}=finishKit(soft,k)
+ const oval=(p,c,...args)=>mesh(p,soft?smallOval:ball,c,...args)
+ const part=(m,x,y,z,w,h,d,r=.003)=>soft&&Math.min(w,h,d)<.065?box(gun,m,x,y,z,w,h,d):mesh(gun,new RoundedBoxGeometry(w,h,d,1,r),m,x,y,z)
  const barrel=(m,x,y,z,r,d)=>{let t=tube(gun,m,x,y,z,r,d);t.rotation.x=PI/2;return t}
+ const stamp=(x,y,z,w,h,light=false)=>{
+ const map=P.paint(256,64,(g,w,h)=>{
+ g.fillStyle=light?'#a0a6a9':'#23282b';g.fillRect(0,0,w,h)
+ g.fillStyle=light?'#303639':'#c1c5bc';g.font='bold 34px sans-serif'
+ g.fillText(guns[k].name.toUpperCase(),9,34)
+ g.font='bold 15px monospace';g.fillText('BT   /   04'+(301+k*17),10,54)
+ g.fillStyle='#ed7531'
+ for(let j=0;j<3;j++){g.fillRect(204+j*13,13,7,35-j*6)}
+ })
+ side(gun,tex(map),x,y,z,w,h,-PI/2)
+ }
+ const fastener=(x,y,z,r=.004)=>{
+ barrel(black,x,y,z,r*1.3,.003)
+ barrel(steel,x,y,z+.0018,r,.002)
+ box(gun,black,x,y,z+.003,r*1.53,r*.32,.001).rotation.z=.48
+ }
+ const sleeve=(start,end)=>{
+ // Tapered ripstop sleeve, wristband, piping, buckle and reinforced cuff.
+ const root=new V(...start),dir=new V(...end).sub(root),len=dir.length()
+ const quat=new T.Quaternion().setFromUnitVectors(new V(0,1,0),dir.normalize())
+ function band(m,y,r1,r2,h){
+ const at=root.clone().addScaledVector(dir,y)
+ mesh(gun,new T.CylinderGeometry(r2,r1,h,soft?10:18),m,...at.toArray()).quaternion.copy(quat)
+ }
+ band(cloth,len*.39,.111,.076,len*.86)
+ for(let j=0;j<3;j++)band(cloth,len*.49+.034*j,.094-j*.004,.084-j*.004,.035)
+ band(grip,len-.078,.084,.081,.07)
+ band(glove,len-.108,.085,.085,.009)
+ band(mid,len-.038,.08,.076,.031)
+ band(orange,len-.049,.081,.08,.005)
+ band(grip,len-.005,.074,.069,.046)
+ }
+ function finish(){
+ combine(main,false)
+ for(const g of [mag,slide,left])if(g.children.length){combine(g,false);main.add(g)}
+ main.rig={mag,slide,left:hands?left:null}
+ return main
+ }
  if(k>=6){
  const blade=k===8,heavy=k===7,len=heavy?.335:.262
  // A bevel along the blade catches the key light independently of the spine.
@@ -270,19 +322,35 @@ export function weapon(k,soft,hands=true){
  const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false})
  mesh(gun,geo,m,x,0,0).rotation.y=PI/2
  }
- profile([[-.13,.038],[-.38,.034],[-.568,.009],[-.44,-.019],[-.15,-.031]],steel,-.005,.01)
- profile([[-.15,-.009],[-.4,-.006],[-.561,.009],[-.423,-.029],[-.16,-.036]],mat(0xdce4ed,.22),-.0056,.0112)
+ profile([[-.13,.038],[-.38,.034],[-.568,.009],[-.44,-.019],[-.15,-.031]],mid,-.005,.01)
+ profile([[-.15,-.006],[-.4,-.003],[-.561,.009],[-.423,-.029],[-.16,-.036]],edge,-.0056,.0112)
  part(mid,-.005,.018,-.274,.003,.009,.18)
+ part(steel,-.0054,.033,-.267,.002,.004,.238)
+ for(const sign of [-1,1]){
+ part(steel,sign*.006,.024,-.194,.001,.003,.067)
+ part(black,sign*.006,.016,-.194,.001,.008,.067)
+ }
  for(let n=0;n<7;n++)part(black,0,.036,-.165-n*.013,.012,.008,.006)
- barrel(black,0,0,-.014,.036,.244)
+ barrel(grip,0,0,-.014,.036,.244)
+ for(let i=0;i<11;i++)barrel(mid,0,0,-.09+i*.017,.038,.005)
+ part(black,-.0056,.012,-.276,.002,.012,.214)
+ stamp(-.0073,.012,-.339,.079,.015)
+ part(mid,-.006,.012,-.276,.002,.006,.204)
+ for(let n=0;n<3;n++)part(orange,-.0065,.001,-.179-n*.009,.002,.014,.004).rotation.x=.22
  part(black,0,0,-.139,.045,.148,.021)
  barrel(orange,0,0,-.116,.04,.017)
  barrel(mid,0,0,.11,.042,.027)
  }else{
  part(black,0,-.077,.012,.065,.153,.085,.012).rotation.x=-.25
  part(mid,0,-.021,-.104,.069,.05,.255,.008)
+ gun=mag
+ part(black,0,-.161,.036,.072,.102,.077).rotation.x=-.25
+ part(mid,0,-.211,.047,.079,.016,.087).rotation.x=-.23
+ gun=slide
  part(heavy?steel:mid,0,.022,-len*.5+.033,heavy?.081:.068,.069,len,.009)
- barrel(black,0,.026,.026-len,.024,.036)
+ gun=main
+ barrel(black,0,.026,.013-len,.024,.057)
+ gun=slide
  for(let j=0;j<7;j++)for(const side of [-1,1])part(black,side*(heavy?.041:.034),.026,.012-j*.011,.004,.036,.005).rotation.x=.21
  part(black,0,.02,.036,.048,.04,.005)
  for(let side of [-1,1]){
@@ -291,35 +359,64 @@ export function weapon(k,soft,hands=true){
  }
  part(black,0,.063,.06-len,.009,.014,.017)
  part(orange,0,.067,.07-len,.006,.007,.003)
+ fastener(0,.018,.039,.0055)
+ stamp(heavy?-.0415:-.0346,.023,heavy?-.126:-.102,heavy?.107:.073,heavy?.026:.019,heavy)
+ box(gun,mid,0,.054,-len*.45,.021,.008,.057)
+ box(gun,black,0,.059,-len*.45,.018,.003,.046)
+ for(let q of [-1,1]){
+ box(gun,steel,q*.021,.053,-len*.5+.029,.009,.004,len-.021)
+ for(let n=0;n<3;n++)box(gun,black,q*(heavy?.041:.034),.023,.07-len+n*.019,.003,.024,.009).rotation.x=.18
+ }
+ gun=main
  part(black,0,-.058,-.126,.038,.064,.011)
  part(black,0,-.089,-.08,.038,.011,.1)
  part(orange,-.035,-.011,-.055,.008,.008,.053)
  }
  if(hands){
- const y=blade?0:-.115
- beam(gun,cloth,[.24,-.307,.218],[.049,y-.05,.044],.139)
- beam(gun,glove,[.104,y-.098,.087],[.047,y-.043,.037],.142)
- oval(gun,glove,.032,y,.012,.072,.072,.104)
+ const y=blade?0:-.108
+ sleeve([.235,-.334,.215],[.064,y-.037,.052])
+ oval(gun,grip,.034,y,.006,.069,.072,.095)
+ // Individual curled fingers wrap the grip. Each has a reinforced pad.
  for(let i=0;i<4;i++){
- const off=(i-1.5)*.035
- oval(gun,glove,-.015,blade?-.008:y+off,blade?off:-.034,.049,blade?.047:.021,blade?.021:.04)
+ const off=(i-1.5)*.036,Y=blade?-.006:y+off,Z=blade?off:-.041
+ oval(gun,glove,-.021,Y,Z,.048,blade?.052:.021,blade?.019:.041)
+ oval(gun,grip,-.055,Y+.002,Z,.023,blade?.036:.019,blade?.016:.036)
+ if(blade){
+ part(grip,.036,.054,off,.046,.012,.026,.005)
+ part(glove,.036,.062,off,.028,.005,.016)
+ box(gun,grip,-.02,.031,off,.04,.004,.023)
  }
- oval(gun,glove,-.04,y+.027,.012,.028,.034,.066).rotation.x=-.31
+ }
+ oval(gun,glove,-.039,y+.033,.011,.029,.034,.069).rotation.x=-.33
+ oval(gun,grip,-.043,y+.052,-.028,.026,.025,.035).rotation.x=-.41
+ for(let i=0;i<7;i++)box(gun,cloth,-.067,y+.038,.042-i*.01,.004,.004,.006)
  if(!blade){
- beam(gun,cloth,[-.31,-.34,.207],[-.071,-.151,.024],.14)
- oval(gun,glove,-.062,-.126,-.004,.055,.067,.085)
+ gun=left
+ sleeve([-.309,-.355,.218],[-.08,-.146,.027])
+ oval(gun,glove,-.059,-.128,-.012,.051,.065,.082)
+ for(let i=0;i<4;i++){
+ const v=-.066-i*.029
+ oval(gun,glove,-.036,v,-.069,.056,.019,.027)
+ oval(gun,grip,-.082,v,-.06,.024,.018,.026)
+ }
+ oval(gun,grip,-.069,-.074,-.034,.019,.024,.067).rotation.x=.24
+ part(grip,-.097,-.129,.019,.018,.063,.066,.012)
+ gun=main
  }
  }
- return combine(gun,false)
+ return finish()
  }
  let len=[.32,.195,.41,.249,.398,.493][k]
  if(k===4){
  barrel(mid,0,-.06,-.532,.027,.55)
+ gun=slide
  for(let n=0;n<12;n++)part(black,0,-.06,-.328-n*.015,.112,.078,.012)
+ gun=main
  }
  if(k===5||k===2){
- for(let i=0;i<10;i++)mesh(gun,new T.TorusGeometry(.052,.01,6,26),i%2?black:mid,0,.172,-.13+i*.014)
+ gun=slide
  barrel(mid,.092,.027,-.08,.019,.127)
+ gun=main
  }
  if(k===3)barrel(black,0,0,-.796,.039,.23)
 
@@ -332,20 +429,36 @@ export function weapon(k,soft,hands=true){
  part(accent,0,.021,-.13,.11,.091,.325,.014)
  part(black,0,-.035,.095,.103,.123,.245,.024)
  part(mid,0,.01,.12,.094,.06,.16,.016)
- part(black,0,-.145,-.235,.081,.22,.124).rotation.x=-.18
+
  part(black,0,.067,-.24,.067,.015,.5)
  for(let i=0;i<30;i++)box(gun,mid,0,.08,.007-i*.017,.079,.012,.01)
  for(let j=0;j<4;j++)part(black,-.056,.014,-.031-j*.017,.009,.028,.009)
  part(black,-.057,.027,-.184,.01,.026,.136)
+ gun=slide
  part(steel,-.063,.025,-.168,.006,.013,.084)
  part(orange,-.067,.026,-.142,.008,.016,.021)
+ part(black,-.079,.023,-.124,.045,.023,.03,.004)
+ gun=main
+ box(gun,black,-.053,-.045,-.173,.008,.065,.136)
+ stamp(-.0575,-.044,-.17,.115,.032)
+ for(let z of [-.275,-.254,-.068,-.032]){
+ tube(gun,black,-.054,-.045,z,.01,.006).rotation.z=PI/2
+ tube(gun,steel,-.058,-.045,z,.0065,.004).rotation.z=PI/2
+ box(gun,black,-.061,-.045,z,.003,.003,.009).rotation.x=-.34
+ }
  part(black,0,.096,-.126,.098,.033,.115)
  part(mid,0,.119,-.135,.093,.023,.08)
- const optic=k===2?.055:.049
- for(let j=0;j<5;j++){
- let ring=mesh(gun,new T.TorusGeometry(optic,.0078,soft?5:8,soft?22:40),j===4?mid:black,0,.172,-.179+j*.012)
- ring.scale.y=.96
- }
+ // Continuous housing with chamfered ends. Removing internal ring
+ // faces matters most for the software renderer and scoped rifles.
+ const long=k===2||k===5,optic=long?.053:.049
+ const r1=optic-.007,r2=optic+.008,z1=-.189,z2=long?.002:-.123
+ const contour=[[r1,z1+.004],[r1+.004,z1],[r2-.003,z1],[r2,z1+.003],
+ [r2,z2-.004],[r2-.004,z2],[r1+.003,z2],[r1,z2-.003],[r1,z1+.004]]
+ let housing=mesh(gun,new T.LatheGeometry(contour.map(([x,y])=>new T.Vector2(x,y)),soft?26:42),black,0,.172,0)
+ housing.rotation.x=PI/2;housing.scale.z=.96
+ const bezel=mesh(gun,new T.TorusGeometry(optic,.005,soft?4:7,soft?26:42),mid,0,.172,z2)
+ bezel.scale.y=.96
+ if(long)for(const z of [z2-.038,z2-.021])mesh(gun,new T.TorusGeometry(optic+.008,.003,soft?3:5,soft?22:36),mid,0,.172,z).scale.y=.96
  for(let x of [-.051,.051]){
  part(black,x,.148,-.149,.02,.067,.077)
  barrel(steel,x,.143,-.106,.006,.012)
@@ -354,20 +467,45 @@ export function weapon(k,soft,hands=true){
  tube(gun,black,0,.227,-.154,.018,.014)
  tube(gun,mid,0,.235,-.154,.016,.004)
  part(orange,0,.145,-.086,.011,.004,.003)
- if(!hands)return combine(gun,false)
- // Sleeve, cuff and a gripping support hand
- beam(gun,cloth,[-.32,-.32,.07],[-.105,-.108,-.35],.143)
- beam(gun,glove,[-.15,-.142,-.265],[-.114,-.114,-.34],.154)
- beam(gun,orange,[-.15,-.143,-.254],[-.143,-.139,-.267],.155)
- oval(gun,glove,-.056,-.067,-.39,.077,.074,.093)
- for(let i=0;i<4;i++){
- let z=-.35-i*.033
- part(glove,-.051,-.045,z,.048,.086,.031,.012).rotation.z=-.21
- part(mid,-.076,-.037,z,.013,.052,.022)
+ for(const sign of [-1,1]){
+ fastener(sign*.035,.095,-.067,.006)
+ box(gun,mid,sign*.032,.106,-.064,.019,.003,.002)
  }
- oval(gun,glove,-.073,.001,-.36,.031,.037,.092).rotation.x=.33
- combine(gun,false)
- return gun
+ for(let i=0;i<7;i++)box(gun,i===3?orange:steel,(i-3)*.006,.08,-.066,.0025,.005,.002)
+ // Reticle hood and adjustment drum with an inset screw.
+ for(let n=0;n<14;n++){
+ const a=n*PI/7
+ box(gun,black,Math.cos(a)*.018,.227,-.154+Math.sin(a)*.018,.005,.012,.004).rotation.y=-a
+ }
+ for(const sign of [-1,1])part(steel,sign*.05,.155,-.108,.021,.004,.003)
+ // A beveled mag with stamped channels travels independently of the receiver.
+ gun=mag
+ part(black,0,-.151,-.232,.078,.213,.107,.01).rotation.x=-.18
+ part(mid,0,-.254,-.213,.085,.017,.119,.005).rotation.x=-.18
+ for(let i=0;i<4;i++)box(gun,mid,-.039,-.168,-.265+i*.022,.006,.147,.008).rotation.x=-.18
+ gun=main
+ if(hands){
+ gun=left
+ sleeve([-.395,-.37,.127],[-.108,-.109,-.337])
+ oval(gun,grip,-.054,-.066,-.394,.077,.074,.092)
+ // Four fingers curl over the handguard. Raised knuckles, a thumb pad
+ // and separate leather reinforcement break up the fabric silhouette.
+ for(let i=0;i<4;i++){
+ const z=-.352-i*.034,y=-.037-.006*Math.abs(i-1.5)
+ oval(gun,glove,-.057,y,z,.026,.054,.020).rotation.z=-.21
+ oval(gun,grip,-.082,y+.009,z,.015,.035,.016).rotation.z=-.21
+ part(glove,-.095,y+.006,z,.008,.027,.019,.004)
+ }
+ oval(gun,glove,-.081,.002,-.381,.031,.034,.098).rotation.x=.32
+ oval(gun,grip,-.08,.025,-.442,.029,.026,.046).rotation.x=.39
+ oval(gun,grip,-.099,-.014,-.356,.023,.026,.057).rotation.x=.24
+ for(let i=0;i<11;i++)box(gun,cloth,-.11,-.002+.0028*i,-.333-i*.009,.003,.003,.005)
+ const pad=part(grip,-.119,-.077,-.38,.022,.06,.103,.01)
+ pad.rotation.z=.21
+ for(let i=0;i<3;i++)part(glove,-.132,-.073,-.348-i*.03,.009,.04,.023)
+ gun=main
+ }
+ return finish()
 }
 export class View{
  constructor(canvas){
@@ -420,6 +558,16 @@ export class View{
  this.flash=group(this.vm)
  for(let i=0;i<9;i++)oval(this.flash,bright(i%2?0xffa62b:0xfff7ba),0,0,0,.012,.06+rand()*.1,.015).rotation.z=rand()*PI
  }
+ warmSlots(slots){
+ const list=slots.filter(k=>k>=0&&!this.guns[k])
+ const warm=()=>{
+ const k=list.pop()
+ if(k!=null&&!this.guns[k])this.guns[k]=weapon(k,this.renderer.isSoft)
+ if(list.length)defer()
+ }
+ const defer=()=>globalThis.requestIdleCallback?requestIdleCallback(warm,{timeout:650}):setTimeout(warm,72)
+ if(list.length)defer()
+ }
  loadTerrain(){
  if(this.map===arena)return
  if(this.terrain){
@@ -449,7 +597,7 @@ export class View{
  this.loadTerrain()
  for(const e of this.effects){this.scene.remove(e.m);e.m.material.dispose()}
  this.effects.length=0
- this.motion=new ViewMotion();this.fx.reset();this.ads=0;this.kick=0;this.t=0;this.frames=0;this.total=0;for(let a of this.actors)a.actor.reset()}
+ this.canceledDraw=null;this.motion=new ViewMotion();this.fx.reset();this.ads=0;this.kick=0;this.t=0;this.frames=0;this.total=0;for(let a of this.actors)a.actor.reset()}
  impact(e){
  for(let j=0;j<3;j++){
  const spark=box(this.scene,bright(0xffad57),e[2],e[3],e[4],.026,.061,.03)
@@ -503,9 +651,12 @@ export class View{
  cam.fov=opt.fov*(1-ads*(k===5?.75:k===2?.62:k>=6?.22:.34))+motion.run*(opt.reduce?0:2.25);cam.updateProjectionMatrix()
  if(!this.guns[k])this.guns[k]=weapon(k,r.isSoft)
  const gun=this.guns[k]
- if(this.active!==gun){if(this.active)this.vm.remove(this.active);this.vm.add(gun);this.active=gun}
+ if(this.active!==gun){this.kick=0;if(this.active)this.vm.remove(this.active);this.vm.add(gun);this.active=gun}
  let toss=Math.sin(PI*clamp((s.time-me.throwAt)/.52,0,1))
- let re=Math.max(toss,Math.sin(PI*me.reload/(guns[k].reload||1))),idle=1-ads
+ const reload=me.reload/(guns[k].reload||1)
+ if(i.ads&&!reload)this.canceledDraw=me.drawAt
+ const pose=!reload&&this.canceledDraw===me.drawAt?null:handling(k,s.time-me.drawAt,reload,opt.reduce)
+ let re=Math.max(toss,.16*Math.sin(PI*reload)),idle=1-ads
  const sprint=motion.run*idle,duck=me.duck||0
  const lag=(air*.038-landing*.065)*idle*(opt.reduce?.3:1)
  gun.position.set((.198+sway*.025-side*.015-duck*.014)*idle+re*.06-.019*sprint,
@@ -514,12 +665,13 @@ export class View{
  gun.rotation.set(.034*idle+this.kick*.046-.35*re+.026*bob-.096*sprint+lag*1.5,
  .134*idle+.22*re+.446*sprint+.052*sway-.018*side*idle,
  -.025*idle+.059*sway+.82*re+.277*sprint-.053*side*idle)
- const draw=1-clamp((s.time-me.drawAt)/.23,0,1),check=idle*Math.sin(PI*clamp((s.time-me.inspectAt)/1.32,0,1))
- gun.position.y-=draw*.22-.057*check
+ const check=idle*Math.sin(PI*clamp((s.time-me.inspectAt)/1.32,0,1))
+ gun.position.y+=.057*check
  gun.position.x-=.115*check
- gun.rotation.z+=.61*draw-1.08*check
+ gun.rotation.z-=1.08*check
  gun.rotation.y+=.76*check
- gun.rotation.x+=.22*check-.54*draw
+ gun.rotation.x+=.22*check
+ let cycle=0
  if(k>=6){
  gun.position.y+=.082+ads*.009;gun.position.z-=.105
  if(k===8){
@@ -533,11 +685,22 @@ export class View{
  gun.rotation.z-=swing*.93
  }else gun.rotation.x+=this.kick*.127
  }else if(k===4||k===5){
- const cycle=Math.sin(PI*clamp((s.time-me.shot-.09)/.43,0,1))
+ cycle=Math.sin(PI*clamp((s.time-me.shot-.09)/.43,0,1))
  gun.rotation.z+=cycle*(k===4?.12:.38);gun.position.z+=cycle*.074
+ }
+ animateParts(gun,k,pose,this.kick,cycle)
+ if(pose){
+ const weight=1-ads
+ gun.position.x+=pose.x*weight
+ gun.position.y+=(pose.y-pose.rise*.29)*weight
+ gun.position.z-=(.079*pose.support+.045*pose.flick)*weight
+ gun.rotation.x+=pose.pitch*weight
+ gun.rotation.y+=pose.yaw*weight
+ gun.rotation.z+=pose.roll*weight
  }
  // Keep the hip-fire pose in frame on tall phones. ADS stays centered.
  if(k===5||k===2)gun.position.z-=.126*idle
+ if(k<6)gun.position.z-=.06*idle
  const narrow=clamp((1.14-cam.aspect)*1.35,0,1)*idle
  gun.position.x-=.117*narrow
  gun.position.z-=.078*narrow

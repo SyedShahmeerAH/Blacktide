@@ -1,3 +1,4 @@
+import {handling} from './handling.js'
 import * as T from 'three'
 import {pose,skeleton,Ragdoll} from './body.js'
 import {clamp,blocks,rayBox} from './sim.js'
@@ -176,6 +177,10 @@ export class Operator{
  this.gun.visible=true
  this.gun.position.copy(j[5]);this.gun.rotation.set(p.b*.72-(p.reload?.6:0)-(p.moving===2?.13:0),p.moving===2?.43:0,p.moving===2?.18:0)
  if(p.slot===2)this.gun.rotation.y+=.42+Math.sin(Math.PI*Math.min(1,(t-p.swingAt)/.34))
+ if(t-p.drawAt<.8){
+ const draw=handling(p.gun,t-p.drawAt)
+ if(draw){this.gun.rotation.z+=draw.roll*.74;this.gun.rotation.x+=draw.pitch;this.gun.rotation.y+=draw.yaw*.34}
+ }
  sh.position.set(m.position.x,.03,m.position.z)
  }
  sh.visible=m.visible=true

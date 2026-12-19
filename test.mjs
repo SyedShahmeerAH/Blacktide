@@ -306,3 +306,49 @@ test('all maps have safe starts, working navigation and synchronized round timer
  }
  assert.equal(counts.size,3)
 })
+
+import {handling,drawLength,animateParts} from './src/handling.js'
+import {guns as weaponList} from './src/arsenal.js'
+import {Vector3 as Point3} from 'three'
+test('draw and reload poses are bounded, and all moving parts return to rest',()=>{
+ for(const {id} of weaponList){
+ const duration=drawLength(id)
+ const piece=()=>({position:new Point3(),rotation:new Point3()})
+ const model={rig:{left:piece(),slide:piece(),mag:piece()}}
+ assert.equal(handling(id,-1),null);assert.equal(handling(id,duration),null)
+ for(let n=0;n<100;n++){
+ const u=n/100
+ for(const pose of [handling(id,duration*u),handling(id,1,1-u)]){
+ assert(Object.values(pose).every(Number.isFinite))
+ animateParts(model,id,pose,0,0)
+ for(const node of Object.values(model.rig))assert(node.position.length()<.65)
+ }
+ }
+ const check=handling(id,duration*.39)
+ assert(Math.abs(handling(id,duration*.39,0,true).roll)<Math.abs(check.roll))
+ if(id===8){assert(check.flick>.75);assert.equal(check.pull,0)}
+ else{
+ assert(check.pull>.03);assert(handling(id,1,.51).pull>check.pull)
+ assert(handling(id,duration*.57).rack>.99)
+ }
+ animateParts(model,id,null,0,0)
+ for(const node of Object.values(model.rig))assert.equal(node.position.length(),0)
+ }
+})
+test('switch flourishes preserve used magazines and yield immediately to combat',()=>{
+ const g=new Game(humans,1,false),p=g.players[0];g.time=6
+ for(const s of [0,1]){
+ if(s===1)g.action(0,'slot',s)
+ g.fire(p,{ads:false})
+ }
+ const used=p.clips.slice()
+ for(const slot of [2,0,1]){
+ assert(g.action(0,'slot',slot));assert(handling(p.gun,g.time-p.drawAt))
+ for(let i=0;i<55;i++)g.step(1/60,[])
+ assert.deepEqual(p.clips,used);assert.equal(p.mag,used[slot]);assert.equal(p.reload,0)
+ }
+ g.action(0,'slot',0);g.step(.016,[{ads:true}]);assert.equal(p.drawAt,-9)
+ g.action(0,'slot',1);g.step(.016,[{fire:true}]);assert.equal(p.drawAt,-9)
+ g.action(0,'slot',0);g.step(.016,[{reload:true}]);assert.equal(p.drawAt,-9);assert(p.reload>0)
+ g.action(0,'slot',2);assert.equal(p.reload,0);g.action(0,'inspect');assert.equal(p.drawAt,-9)
+})

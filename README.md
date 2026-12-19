@@ -1,6 +1,6 @@
 # Blacktide
 
-[Play in the browser](https://blacktide-drop-79.silkenbench64.chatgpt.site)
+[Play in the browser](https://blacktide-ochre-sigma.vercel.app)
 
 Blacktide is an original multiplayer first-person shooter for desktop and touch browsers. Choose **Map** for Port Kestrel, Sunfall or Frostline. Select the mode next to it, then **Deploy** for bots or **Private Match** for a room with up to 12 players. Everyone should use the same build.
 
@@ -18,7 +18,7 @@ A blue diamond marks a teammate. Friendly fire is disabled. Eliminate the other 
 
 ## Weapons and movement
 
-- Press 1 for your primary, 2 for a pistol and 3 for the knife. The mouse wheel cycles equipped slots. V inspects the current weapon. Switching cancels a reload and preserves each magazine.
+- Press 1 for your primary, 2 for a pistol and 3 for the knife. The mouse wheel cycles equipped slots. V inspects the current weapon. Switching cancels a reload and preserves each magazine. Drawing a firearm plays a short magazine and action check. The knife has a wrist flick. Fire or aim to interrupt the animation. Press R for a full reload.
 - B opens the shop. In Strike, shopping ends when the round goes live. In the other modes the match continues while you shop.
 - Left click slashes and right click thrusts. A thrust reaches farther and recovers more slowly. Equipping the knife increases movement speed.
 - Projectiles have travel time, gravity, distance falloff and separate body and head contacts. The host tests every trajectory segment for the earliest collision. The shotgun fires eight pellets. Short tracer segments display a sample of these paths. Moving, jumping and sustained fire widen spread. Aiming and crouching improve accuracy. Weapon values are fictional game balance settings.
@@ -55,6 +55,8 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | Source | What to edit |
 | --- | --- |
 | `src/maps.js` and `src/paint.js` | Collision layouts, spawns, pickups and procedural materials |
+| `src/materials.js` | WebP texture sheets, surface mapping, material detail and loading |
+| `src/handling.js` | Draw and reload animation timing, support hand, magazines and slides |
 | `src/arsenal.js` and `src/shop.js` | Weapon handling, costs, magazine state and purchasing interface |
 | `src/flight.js` | Projectile paths, obstruction checks, hit volumes and melee |
 | `src/rounds.js` | Strike teams, buy timer, win conditions and payouts |
