@@ -194,9 +194,9 @@ export class Game{
  }
  if(p.hp<=0)continue
  if(this.mode!==2&&p.hp<100&&t-p.last>6)p.hp=Math.min(100,p.hp+dt*7)
- if(this.mode!==2)for(let j=0;j<items.length;j++){
+ if(this.mode!==2&&(p.hp<100||p.armor<50))for(let j=0;j<items.length;j++){
  let q=items[j]
- if(this.loot[j]>t||dist(p,q)>1.55||(q.t?p.hp>=100:p.armor>=50))continue
+ if(this.loot[j]>t||(q.t?p.hp>=100:p.armor>=50)||(p.x-q.x)**2+(p.z-q.z)**2>2.4025)continue
  if(q.t)p.hp=100;else p.armor=50
  this.loot[j]=t+23;this.event('item',p.id,q.t)
  }

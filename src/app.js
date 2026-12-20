@@ -23,6 +23,7 @@ opt.bindings=restore(opt.bindings)
 let view,room,game,state,me,myId=0,playing=false,paused=false,finished=false,fill=true,screen='',mode=0,score=false,fx={},inputs={},touch=navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches
 touch=opt.touch??touch
 let taps={}
+let simX,simY,simZ,lastUI=-100,frameCount=0,meterAt=0
 let seq=0,kind=-1,sendCast=false,ending=0
 let noLock=false,toastTimer,aim={},keys={},stick={},last=0,acc=0,lastNet=0,sendTick=0,clicked=false,frameTime=0,locked=false
 const clean=v=>v.replace(/[^a-z0-9_-]/gi,'').slice(0,14)||'Rook'
@@ -54,12 +55,12 @@ function back(){
  if(playing)return paused&&screen==='pause'?resume():pause()
  closeRoom();hide()
 }
-const quality=['Performance','Balanced','High','Adaptive']
+const quality=['Performance','Balanced','High','Adaptive','Competitive · 120 FPS target']
 function settings(){
  modal('settings','Settings','<label>Graphics<select id="quality">'+quality.map((v,i)=>'<option value="'+i+'" '+(opt.quality===i?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
  [['sens','Look sensitivity',25,225],['fov','Field of view',60,95]].map(([k,l,min,max])=>'<label>'+l+' <span id="'+k+'V">'+opt[k]+'</span><input type="range" id="'+k+'" min="'+min+'" max="'+max+'" value="'+opt[k]+'"></label>').join('')+
  '<label>Touch controls<input id="touch" type="checkbox" '+(touch?'checked':'')+'></label><label>Reduce camera motion<input type="checkbox" id="reduce" '+(opt.reduce?'checked':'')+'></label><label>Dim flash effect<input type="checkbox" id="dim" '+(opt.dim?'checked':'')+'></label><label>Sound effects<input type="checkbox" id="audio" '+(opt.sound?'checked':'')+'></label>'+btn('controls','Map controls')+btn('close','Done','primary'))
- $('#quality').onchange=e=>{opt.quality=+e.target.value;view?.resize(opt.quality);save()}
+ $('#quality').onchange=e=>{opt.quality=+e.target.value;view?.resize(opt.quality);if(view)resize($('#hud'),opt.quality===4);save()}
  for(let k of ['sens','fov'])$('#'+k).oninput=e=>{$('#'+k+'V').textContent=opt[k]=+e.target.value;save()}
  $('#touch').onchange=e=>{touch=opt.touch=e.target.checked;mobile.hidden=!playing||!touch;save()}
  $('#reduce').onchange=e=>{opt.reduce=e.target.checked;save()}
@@ -214,7 +215,7 @@ function leave(){
  playing=false;finished=false;paused=false;clearInput();unlock();closeRoom();hide();home.hidden=false;mobile.hidden=true;game=null;state=null
 }
 function setup(){
- try{if(!view)view=new View(world);view.resize(opt.quality);view.reset();resize($('#hud'))}
+ try{if(!view)view=new View(world,opt.quality);view.resize(opt.quality);view.reset();resize($('#hud'),opt.quality===4)}
  catch(e){console.error(e);closeRoom();modal('offline','Graphics unavailable','<p>This game requires WebGL 2. Enable hardware acceleration in a recent desktop browser and reload the page.</p>');return false}
  return true
 }
@@ -233,8 +234,9 @@ function launch(host){
  seq=0;kind=-1;sendCast=false;ending=0;me=state.players[myId];aim={a:me.a,b:me.b}
  fx={retina:new Retina(),canvas:world,steps:[],hurt:0,flash:0,msgTime:0,feed:[],hit:0,step:0,from:null}
  playing=true;finished=false;paused=false;clearInput();hide();home.hidden=true;mobile.hidden=!touch
+ simX=me.x;simY=me.y;simZ=me.z;lastUI=-100
  view.warmSlots(me.slots)
- last=performance.now();frameTime=last;acc=0;lastNet=0;sendTick=0
+ last=performance.now();frameTime=last;meterAt=last;frameCount=0;acc=0;lastNet=0;sendTick=0
  if(mode===2){fx.round=state.round;buyMenu()}else if(host)lock();else if(!touch)modal('ready','Match live','<p>Capture your mouse to start aiming.</p>'+btn('ready','Enter match','primary'),null)
  requestAnimationFrame(loop)
 }
@@ -316,7 +318,7 @@ function loop(now){
  hud(state,me,fx,mode,touch)
  requestAnimationFrame(loop);return
  }
- if(paused&&!room){requestAnimationFrame(loop);return}
+ if(paused&&!room){meterAt=now;frameCount=0;requestAnimationFrame(loop);return}
  if(!paused){
  aim.a+=(+!!keys.lookRight-!!keys.lookLeft)*dt*(keys.ads?.7:1.72)
  aim.b=clamp(aim.b+(+!!keys.lookUp-!!keys.lookDown)*dt*.84,-1,1)
@@ -325,15 +327,23 @@ function loop(now){
  i.crouch=!!(keys.toggled||(!opt.toggleDuck&&(keys.crouch||keys.duckAlt)))
  i.run=!!(keys.run||stick.run)&&!i.fire&&!i.ads&&!i.crouch
  if(screen){i.u=0;i.v=0;i.jump=i.fire=i.ads=i.reload=false}
- inputs[myId]=i;fx.ads=i.ads&&me.gun!==8&&!me.reload;fx.score=score;fx.dim=opt.dim;fx.keys=keyHints
+ inputs[myId]=i;fx.fov=opt.fov;fx.ads=i.ads&&me.gun!==8&&!me.reload;fx.score=score;fx.dim=opt.dim;fx.keys=keyHints
  if(game){
  acc+=dt
  while(acc>=1/60&&!game.done){
+ simX=me.x;simY=me.y;simZ=me.z
  game.step(1/60,inputs);acc-=1/60;clicked=false;if(taps.jump||taps.reload||taps.stab)taps={}
  }
+ // Interpolate only the camera between fixed simulation ticks. Mouse aim,
+ // hit tests and network positions stay on the current authoritative state.
+ if(dt<.015&&Math.abs(simX-me.x)+Math.abs(simZ-me.z)<.45){
+ const lag=1-acc*60
+ i.viewX=(simX-me.x)*lag;i.viewY=(simY-me.y)*lag;i.viewZ=(simZ-me.z)*lag
+ }
  Object.assign(state,game.status())
- events(game.events.slice(sendTick));sendTick=game.events.length
- if(!room||now-lastNet>=48||game.done){
+ if(game.events.length>sendTick){events(game.events.slice(sendTick));sendTick=game.events.length}
+ if(!room){game.events.length=0;sendTick=0}
+ else if(now-lastNet>=48||game.done){
  let s=game.snap();sendTick=0
  if(room)room.broadcast({type:game.done?'finish':'frame',s})
  lastNet=now
@@ -353,7 +363,7 @@ function loop(now){
  else if(mode===2)$('#timer').textContent=Math.ceil(state.deadline-state.time)+'s'
  }
  me.a=aim.a;me.b=aim.b
- fx.feed=fx.feed.filter(q=>q.end>state.time)
+ while(fx.feed.length&&fx.feed[0].end<=state.time)fx.feed.shift()
  for(let k of ['hit','hurt','flash','msgTime','step'])fx[k]=Math.max(0,fx[k]-dt)
  for(const q of state.players){
  const step=Math.floor((q.stride||0)/Math.PI),previous=fx.steps[q.id];fx.steps[q.id]=step
@@ -364,13 +374,21 @@ function loop(now){
  let watch=me.hp<=0?state.players.find(q=>q.hp>0&&((room&&!mode)||(mode===2&&me.team===q.team))):null
  fx.watch=!!watch
  if(!watch&&!screen)equipmentSounds(fx,me,state.time,drawLength)
- if(touch)refreshBelt()
+ const drawUI=!view.fast||now-lastUI>=15.6||me.blind>state.time||fx.hit>.154||fx.hurt>.544
+ if(touch&&drawUI)refreshBelt()
  view.draw(state,watch||me,watch?{a:watch.a,b:watch.b}:i,dt,opt)
- hud(state,watch||me,fx,mode,touch)
+ if(view.fast){
+ frameCount++
+ if(now-meterAt>=750){
+ fx.rate=Math.round(frameCount*1000/(now-meterAt))
+ meterAt=now;frameCount=0
+ }
+ }else{fx.rate=0;meterAt=now;frameCount=0}
+ if(drawUI){lastUI=now;hud(state,watch||me,fx,mode,touch)}
  if(state.done||(!room&&!mode&&me.hp<=0))ending=now+1250
  requestAnimationFrame(loop)
 }
-window.addEventListener('resize',()=>{if(view){view.resize(opt.quality);resize($('#hud'))}})
+window.addEventListener('resize',()=>{if(view){view.resize(opt.quality);resize($('#hud'),opt.quality===4)}})
 addEventListener('blur',()=>{clearInput();if(playing&&!paused&&!screen)pause()})
 const mouseCode=e=>'Mouse'+e.button
 function press(code){

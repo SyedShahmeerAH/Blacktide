@@ -45,7 +45,9 @@ function materialTile(idx){
  finish(t,0,(g,img,w,h)=>{
  cell(g,img,idx,w,h)
  // Soft midtones on cloth keep the fiber detail visible under direct light.
- if(idx===1){g.globalAlpha=.25;fill(g,'#656765',w,h)}
+ if(idx===1){g.globalAlpha=.32;fill(g,'#777971',w,h)}
+ if(idx===0){g.globalAlpha=.48;fill(g,'#535961',w,h)}
+ if(idx===3){g.globalAlpha=.24;fill(g,'#9da7b0',w,h)}
  })
  t.wrapS=t.wrapT=T.MirroredRepeatWrapping
  t.userData.tile=true;cache.set(idx,t);return t
@@ -59,13 +61,14 @@ export function finishKit(soft,k){
  m.userData.span=span
  return m
  }
- const worn=coat(0,0xb1b6bd,.19,.49,.33,.00062)
+ const worn=coat(0,0xbac3cc,.26,.41,.31,.00019)
  const trim=coat(3,0xb8c0ca,.19,.32,.5,.00023)
- const grip=coat(1,0x858d92,.045,.89,.015,.00072)
+ const grip=coat(1,0x777c7a,.059,.69,.03,.00052)
  return {
- black:coat(0,0x72767c,.165,.57,.26,.00037),mid:worn,steel:trim,
+ black:coat(0,0x707782,.235,.53,.26,.00013),mid:worn,steel:trim,
  accent:coat(3,[0xc8ae88,0x789599,0x879578,0xc1714b,0x908071,0xadcbd1][k]||0x91a0af,.16,.52,.25,.00029),
- glove:coat(1,0xbdb7a8,.082,.92,.01,.00082),grip,
+ glove:coat(1,0xe1c493,.098,.9,.01,.00055),grip,
+ seam:coat(1,0xffefcc,.036,.78,.02,0),
  cloth:coat(2,0xc5c9b9,.31,.88,.01,.00056),
  orange:coat(3,0xff9a39,.085,.53,.12,.00032),
  edge:coat(3,0xeef5ff,.32,.23,.42,.00013)

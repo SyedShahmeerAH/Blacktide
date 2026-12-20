@@ -3,7 +3,22 @@
 import {Matrix4,Color,Vector3,Frustum} from 'three'
 import {blocks} from './sim.js'
 const tmp=new Color(),normal=new Vector3(),matrix=new Matrix4(),clip=new Frustum()
-const texCache=new WeakMap(),palette=new WeakMap()
+const texCache=new WeakMap(),palette=new WeakMap(),staticPlanes=new WeakMap()
+const inv=new Matrix4(),localEye=new Vector3()
+// A static triangle can be rejected by testing the eye against its plane
+// before projecting vertices or reading UVs. Cache area for subpixel LOD.
+function planes(g){
+ if(staticPlanes.has(g))return staticPlanes.get(g)
+ const pos=g.attributes.position,p=new Float32Array(pos.count/3*5)
+ const A=new Vector3(),B=new Vector3(),C=new Vector3()
+ for(let i=0,j=0;i<pos.count;i+=3,j+=5){
+ A.fromBufferAttribute(pos,i);B.fromBufferAttribute(pos,i+1).sub(A)
+ C.fromBufferAttribute(pos,i+2).sub(A);B.cross(C)
+ p[j+4]=B.length()
+ B.normalize().toArray(p,j);p[j+3]=A.dot(B)
+ }
+ staticPlanes.set(g,p);return p
+}
 function rgb(o,col){
  const key=col||o.material
  let v=palette.get(key)
@@ -52,7 +67,7 @@ function pixels(map,floor=false){
  let o=document.createElement('canvas');o.width=w;o.height=h
  o.getContext('2d').drawImage(src,0,0);src=o
  }
- let data=new Uint32Array(src.getContext('2d').getImageData(0,0,w,h).data.buffer)
+ let data=map.userData.tile?null:new Uint32Array(src.getContext('2d').getImageData(0,0,w,h).data.buffer)
  let tx={w,h,data,shade,version:map.version,tile:map.userData.tile===true}
  if(floor||tx.tile){
  const mip=document.createElement('canvas');mip.width=mip.height=256
@@ -74,10 +89,10 @@ function cut(out,a,b,z){
  out.x=a.x+t*(b.x-a.x);out.y=a.y+t*(b.y-a.y);out.z=z
  out.u=a.u+t*(b.u-a.u);out.v=a.v+t*(b.v-a.v)
 }
-const a=vertex(),b=vertex(),d=vertex(),ab=vertex(),bd=vertex(),da=vertex()
+const va0=vertex(),vb0=vertex(),vd0=vertex(),ab=vertex(),bd=vertex(),da=vertex()
 export class SoftRenderer{
  constructor(canvas,alpha=false){
- this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha})
+ this.alpha=alpha;this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha})
  this.shadowMap={};this.ratio=1;this.isSoft=true
  }
  setSize(w,h){
@@ -88,7 +103,7 @@ export class SoftRenderer{
  this.z=new Float32Array(this.buf.length)
  }
  setPixelRatio(v){if(this.ratio!==v){this.ratio=v;if(this.cssW)this.setSize(this.cssW,this.cssH)}}
- clear(){this.z.fill(0);this.buf.fill(0xffae977b);this.gun=false}
+ clear(){this.z.fill(0);this.gun=false}
  clearDepth(){this.z.fill(0);this.gun=true}
  sky(cam,t){
  if(!t)return
@@ -107,28 +122,47 @@ export class SoftRenderer{
  this.f=this.h*.5*cam.projectionMatrix.elements[5]
  s.updateMatrixWorld();cam.updateMatrixWorld()
  clip.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
- if(!this.gun)this.sky(cam,pixels(s.userData.sky))
+ if(!this.gun){if(s.userData.sky)this.sky(cam,pixels(s.userData.sky));else if(!this.alpha)this.buf.fill(0xffae977b)}
  s.traverseVisible(o=>{
- if(!o.isMesh||o.material.fog===false&&o.material.map||(o.frustumCulled&&!clip.intersectsObject(o)))return
+ if(!o.isMesh||o.material.fog===false&&o.material.map&&!o.userData.rounds||(o.frustumCulled&&!clip.intersectsObject(o)))return
  const g=o.geometry,m=o.material,attrs=g.attributes,idx=g.index?.array
  if(m.transparent&&!o.userData.zone&&!o.userData.smoke)return
  this.smoke=!!o.userData.smoke;this.opacity=m.opacity;this.floor=!!o.userData.floor
  const zone=!!o.userData.zone,tx=zone?null:pixels(m.map,o.userData.floor)
- const p=attrs.position.array,uv=attrs.uv.array,n=attrs.normal.array,col=attrs.color?.array
- if(col&&attrs.color.usage!==35044&&attrs.color.version!==o.userData.paletteVersion){palette.delete(col);o.userData.paletteVersion=attrs.color.version}
- const shades=rgb(o,col)
+ const p=attrs.position.array,uv=attrs.uv.array,n=attrs.normal?.array,col=attrs.color?.array
+ const rounds=!!o.userData.rounds
+ if(!rounds&&col&&attrs.color.usage!==35044&&attrs.color.version!==o.userData.paletteVersion){palette.delete(col);o.userData.paletteVersion=attrs.color.version}
+ const shades=rounds?null:rgb(o,col)
  const e=matrix.multiplyMatrices(cam.matrixWorldInverse,o.matrixWorld).elements
  if(o.userData.bill){this.billboard(e,tx,uv,o.scale,m.opacity);return}
  let count=idx?idx.length:(g.drawRange.count===Infinity?p.length/3:g.drawRange.count),near=cam.near,xf=this.w*.51/this.f,yf=this.h*.51/this.f
  const batches=o.userData.batches,fixed=o.userData.light
+ const pruned=this.fast&&!idx&&m.side===0&&!this.smoke&&(fixed||this.gun)
+ const plane=pruned?planes(g):null
+ if(plane)localEye.setFromMatrixPosition(inv.fromArray(e).invert())
+ const limit=.39/(this.f*this.f)
+ const indexed=idx&&count>128&&!this.smoke
+ if(indexed){
+ // Vertices are shared by neighboring skinned strips. Only transform once.
+ const cache=this.cache??=[]
+ for(let i=0;i<p.length/3;i++)transform(cache[i]??=vertex(),i,p,uv,e)
+ }
+ let a=va0,b=vb0,d=vd0
  for(let i=0;i<count;i+=3){
  if(batches&&i%96===0&&!clip.intersectsBox(batches[i/96])){i+=93;continue}
  let j=idx?idx[i]:i
- transform(a,j,p,uv,e);transform(b,idx?idx[i+1]:i+1,p,uv,e);transform(d,idx?idx[i+2]:i+2,p,uv,e)
+ if(plane){
+ const h=i/3*5
+ if(localEye.x*plane[h]+localEye.y*plane[h+1]+localEye.z*plane[h+2]<=plane[h+3])continue
+ const k=j*3,z=e[2]*p[k]+e[6]*p[k+1]+e[10]*p[k+2]+e[14]
+ if(plane[h+4]<z*z*limit)continue
+ }
+ if(indexed){a=this.cache[j];b=this.cache[idx[i+1]];d=this.cache[idx[i+2]]}
+ else{transform(a,j,p,uv,e);transform(b,idx?idx[i+1]:i+1,p,uv,e);transform(d,idx?idx[i+2]:i+2,p,uv,e)}
  let mask=(a.z<near?1:0)|(b.z<near?2:0)|(d.z<near?4:0)
  if(mask===7)continue
  if((a.x<-a.z*xf&&b.x<-b.z*xf&&d.x<-d.z*xf)||(a.x>a.z*xf&&b.x>b.z*xf&&d.x>d.z*xf)||(a.y<-a.z*yf&&b.y<-b.z*yf&&d.y<-d.z*yf)||(a.y>a.z*yf&&b.y>b.z*yf&&d.y>d.z*yf))continue
- if(m.side===0&&((a.x*b.y-b.x*a.y)*d.z+(b.x*d.y-d.x*b.y)*a.z+(d.x*a.y-a.x*d.y)*b.z)<=0)continue
+ if(!plane&&m.side===0&&((a.x*b.y-b.x*a.y)*d.z+(b.x*d.y-d.x*b.y)*a.z+(d.x*a.y-a.x*d.y)*b.z)<=0)continue
  let light
  if(fixed)light=fixed[i/3]
  else if(m.isMeshBasicMaterial)light=1
@@ -138,7 +172,7 @@ export class SoftRenderer{
  }
  if(this.gun){
  light*=1.07
- if(m.metalness>.1){
+ if(!m.isMeshBasicMaterial&&m.metalness>.1){
  const nd=.48*normal.x+.57*normal.y+.66*normal.z
  const a=Math.max(0,nd),b=Math.max(0,-.84*normal.x+.53*normal.z)
  const a3=a*a*a,b4=b*b*b*b
@@ -146,7 +180,9 @@ export class SoftRenderer{
  }
  }
  const k=col?j*3:0
- this.r=shades[k]*light;this.g=shades[k+1]*light;this.b=shades[k+2]*light;this.tex=tx;this.zone=zone
+ if(rounds)this.opacity=col[4*j+3]
+ else{this.r=shades[k]*light;this.g=shades[k+1]*light;this.b=shades[k+2]*light}
+ this.tex=tx;this.zone=zone
  let fog=this.gun?0:Math.min(.68,Math.max(0,(a.z+b.z+d.z)/3-6)*.007)
  this.fog=fog
  if(mask){
@@ -197,11 +233,14 @@ export class SoftRenderer{
  tri(A,B,C){
  const {w,h,f,buf,z,tex,zone,fog}=this
  let za=1/A.z,zb=1/B.z,zc=1/C.z
- let ax=w*.5+f*A.x*za,ay=h*.5-f*A.y*za,bx=w*.5+f*B.x*zb,by=h*.5-f*B.y*zb,cx=w*.5+f*C.x*zc,cy=h*.5-f*C.y*zc
+ let ay=h*.5-f*A.y*za,by=h*.5-f*B.y*zb,cy=h*.5-f*C.y*zc
+ const ymin=Math.max(0,Math.ceil(Math.min(ay,by,cy))),ymax=Math.min(h-1,Math.floor(Math.max(ay,by,cy)))
+ if(ymin>ymax)return
+ let ax=w*.5+f*A.x*za,bx=w*.5+f*B.x*zb,cx=w*.5+f*C.x*zc
  let det=(bx-ax)*(cy-ay)-(cx-ax)*(by-ay)
- if(Math.abs(det)<.03)return
- let xmin=Math.max(0,Math.ceil(Math.min(ax,bx,cx))),xmax=Math.min(w-1,Math.floor(Math.max(ax,bx,cx))),ymin=Math.max(0,Math.ceil(Math.min(ay,by,cy))),ymax=Math.min(h-1,Math.floor(Math.max(ay,by,cy)))
- if(xmin>xmax||ymin>ymax)return
+ if(Math.abs(det)<(this.fast&&!this.smoke?.31:.03))return
+ let xmin=Math.max(0,Math.ceil(Math.min(ax,bx,cx))),xmax=Math.min(w-1,Math.floor(Math.max(ax,bx,cx)))
+ if(xmin>xmax)return
  let ua=A.u*za,ub=B.u*zb,uc=C.u*zc,va=A.v*za,vb=B.v*zb,vc=C.v*zc
  let k=(cy-ay)/det,l=(ay-by)/det,m=(ax-cx)/det,n=(bx-ax)/det
  let dx=(zb-za)*k+(zc-za)*l,du=(ub-ua)*k+(uc-ua)*l,dv=(vb-va)*k+(vc-va)*l

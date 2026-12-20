@@ -352,3 +352,107 @@ test('switch flourishes preserve used magazines and yield immediately to combat'
  g.action(0,'slot',0);g.step(.016,[{reload:true}]);assert.equal(p.drawAt,-9);assert(p.reload>0)
  g.action(0,'slot',2);assert.equal(p.reload,0);g.action(0,'inspect');assert.equal(p.drawAt,-9)
 })
+
+import {pattern,radius} from './src/spread.js'
+import {Governor} from './src/pacing.js'
+test('shot cone stays circular around a pitched aim and preserves speed',()=>{
+ const p=new Game(humans,1,false).players[0]
+ let seed=7
+ const roll=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+ p.a=1.2;p.b=.83
+ for(let gun=0;gun<8;gun++){
+ p.gun=gun
+ const g=weaponList[gun],cone=radius(p,false)
+ const x=Math.sin(p.a)*Math.cos(p.b),y=Math.sin(p.b),z=-Math.cos(p.a)*Math.cos(p.b)
+ let count=0,outer=false,inner=false
+ for(let i=0;i<100;i++)pattern(p,false,(vx,vy,vz)=>{
+ assert(Math.abs(Math.hypot(vx,vy,vz)-g.speed)<1e-6)
+ const cos=(vx*x+vy*y+vz*z)/g.speed
+ const r=Math.sqrt(Math.max(0,1/(cos*cos)-1))
+ assert(r<=cone+1e-9);outer||=r>cone*.72;inner||=r<cone*.32
+ count++
+ },roll)
+ assert.equal(count,g.pellets*100);assert(outer&&inner)
+ }
+})
+test('aim, movement, crouching, air and sustained bursts change dispersion',()=>{
+ const g=new Game(humans,1,false),p=g.players[0]
+ const base=radius(p,false)
+ assert(radius(p,true)<base)
+ p.duck=1;assert(radius(p,false)<base);p.duck=0
+ p.vx=5;assert(radius(p,false)>base)
+ p.vx=0;p.ground=false;assert(radius(p,false)>base*3)
+ p.ground=true;g.time=4
+ g.fire(p,{})
+ assert(radius(p,false)>base)
+ for(let i=0;i<32;i++)g.step(1/60,[])
+ assert.equal(radius(p,false),base)
+})
+test('one bounded exposure per projectile, with contact normals and expiry',()=>{
+ const g=new Game(humans,1,false),[p,q]=g.players
+ g.time=5;Object.assign(p,{x:11,z:52,a:0,b:0});Object.assign(q,{x:11,z:40})
+ g.fire(p,{ads:true});advance(g,1/120)
+ const first=g.traces[0]
+ assert(first);assert.equal(g.traces.length,1)
+ for(let i=0;i<4;i++){g.time+=1/120;advance(g,1/120)}
+ assert.equal(g.traces.length,1)
+ assert.equal(first,g.traces[0]);assert.equal(first[11],1)
+ const impact=g.events.find(e=>e[0]==='impact')
+ assert.deepEqual(impact.slice(5),[3,1]);assert.equal(first[7],46.5)
+ assert.equal(q.armor,50)
+ assert.doesNotThrow(()=>JSON.stringify(g.snap()))
+ g.time+=.08;advance(g,1/60)
+ assert.equal(g.traces.length,0)
+})
+test('shotgun spreads eight distinct contacts on cover without piercing',()=>{
+ const g=new Game([{name:'A',gun:4},humans[1]],1,false),[p,q]=g.players
+ g.time=4;Object.assign(p,{x:11,z:52,a:0,b:0});Object.assign(q,{x:11,z:41})
+ g.fire(p,{})
+ advance(g,.04)
+ const marks=g.events.filter(e=>e[0]==='impact')
+ assert.equal(marks.length,8)
+ assert.equal(new Set(marks.map(e=>e[2]+','+e[3])).size,8)
+ assert(marks.every(e=>Math.abs(e[4]-46.5)<1e-6))
+ assert.equal(g.bullets.length,0);assert.equal(q.armor,50)
+})
+test('competitive mode stays within budget bounds and respects capped displays',()=>{
+ for(const soft of [true,false]){
+ const gov=new Governor(4,soft,1280,720,2),initial=gov.scale
+ for(let i=0;i<500;i++)gov.sample(1/60,4)
+ assert(gov.plateau);assert(gov.scale>gov.lower)
+ for(let i=0;i<500;i++)gov.sample(1/35,25)
+ assert(gov.scale<initial);assert(gov.scale>=gov.lower)
+ const low=gov.scale
+ for(let i=0;i<1200;i++)gov.sample(1/120,5)
+ assert(gov.scale>low&&gov.scale<=gov.upper);assert.equal(Math.round(gov.fps),120)
+ }
+})
+import {createCanvas} from '@napi-rs/canvas'
+import {Scene,PerspectiveCamera} from 'three'
+import {RoundFX} from './src/roundfx.js'
+import {Casings} from './src/casings.js'
+test('streaks are short, fade away and reuse a bounded effects pool',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:()=>createCanvas(1,1)}
+ try{
+ const world=new Scene(),vm=new Scene(),cam=new PerspectiveCamera(75,1,.045,450)
+ const fx=new RoundFX(world,vm),flash=new Point3(0,0,-1)
+ const state={time:2,traces:[[2,1,-5,1,-10,5,1,-10,0,0,10,0,1/60]]}
+ const render=()=>fx.draw(state,{id:0},cam,1/120,720,0,flash,false,false)
+ render()
+ const mesh=fx.world,geom=mesh.geometry
+ assert.equal(geom.drawRange.count,6);assert.equal(mesh.material.depthWrite,false)
+ const p=geom.attributes.position
+ assert(Math.abs(p.getX(0)-p.getX(1))<1.3)
+ state.time+=.08;render();assert(!mesh.visible)
+ for(let n=0;n<180;n++)fx.impact(['impact',0,0,1,-10,3,1],false,false)
+ render();assert(mesh.visible);assert(geom.drawRange.count<=144*6)
+ assert.equal(world.children.length,1);assert.equal(mesh.geometry,geom)
+ fx.reset();render();assert(!mesh.visible)
+ const shells=new Casings(vm),gun={position:new Point3(),rotation:cam.rotation}
+ const me={gun:0,shot:2,drawAt:1,hp:100}
+ shells.tick(me,gun,2,1/120);shells.tick(me,gun,2.01,1/120)
+ assert.equal(shells.pool.filter(q=>q.mesh.visible).length,1)
+ shells.tick(me,gun,3,1);assert(!shells.pool.some(q=>q.mesh.visible))
+ }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous}
+})

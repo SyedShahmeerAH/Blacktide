@@ -1,15 +1,17 @@
+import {radius} from './spread.js'
 import {allies,teams} from './arsenal.js'
 import {size,types,rgb} from './ordnance.js'
 import {blocks,items,clamp,dist,angle,wrap,guns} from './sim.js'
 const PI=Math.PI,tau=PI*2
-let c,W,H
-export function resize(el){
+let c,W,H,fast,chart,chartMap
+export function resize(el,quick=false){
+ fast=quick
  W=innerWidth;H=innerHeight
- let d=Math.min(devicePixelRatio,1.5)
+ let d=Math.min(devicePixelRatio,fast?1:1.5)
  el.width=W*d;el.height=H*d;c=el.getContext('2d');c.scale(d,d)
 }
 function txt(v,x,y,h=16,color='#fff',align='left',font='Cond'){
- c.font=h+'px '+font+',sans-serif';c.fillStyle=color;c.textAlign=align;c.shadowColor='#000d';c.shadowBlur=4;c.fillText(v,x,y);c.shadowBlur=0
+ c.font=h+'px '+font+',sans-serif';c.fillStyle=color;c.textAlign=align;c.shadowColor='#000d';c.shadowBlur=fast?0:4;c.fillText(v,x,y);c.shadowBlur=0
 }
 function rect(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
 function dot(x,y,r,f){c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,tau);c.fill()}
@@ -19,9 +21,15 @@ function line(x,y,u,v,color,w=1){
 function map(s,p,r,x,y){
  c.save();c.translate(x,y);c.beginPath();c.arc(0,0,r,0,tau);c.fillStyle='#061216df';c.fill();c.strokeStyle='#ecfcffb0';c.lineWidth=2;c.stroke();c.clip()
  c.scale(r/32,r/32);c.rotate(-p.a);c.translate(-p.x,-p.z)
+ if(!chart||chartMap!==s.map){
+ chart=document.createElement('canvas');chart.width=chart.height=530;chartMap=s.map
+ const screen=c;c=chart.getContext('2d');c.scale(5,5);c.translate(53,53)
  rect(-53,-53,106,106,'#233337')
  for(let i=-50;i<=50;i+=10){line(i,-53,i,53,'#4b5a5c',.18);line(-53,i,53,i,'#4b5a5c',.18)}
  for(let b of blocks)rect(b.x1,b.z1,b.w,b.d,'#879293')
+ c=screen
+ }
+ c.drawImage(chart,-53,-53,106,106)
  if(s.mode!==2)for(let [j,q] of items.entries())if(s.loot[j]<=s.time)rect(q.x-1,q.z-1,2,2,q.t?'#57e094':'#6fd9ff')
  c.beginPath();c.rect(-150,-150,300,300);c.arc(0,0,s.radius,0,tau,true);c.fillStyle='#e94c2599';c.fill('evenodd')
  c.beginPath();c.arc(0,0,s.radius,0,tau);c.strokeStyle='#ffb764';c.lineWidth=.55;c.stroke()
@@ -43,13 +51,20 @@ export function hud(s,p,fx,mode,mobile){
  }
  if(haze)rect(0,0,W,H,'rgba(131,141,143,'+haze+')')
  let storm=Math.hypot(p.x,p.z)>s.radius||!mode&&s.time>95,red=clamp(fx.hurt*1.8,0,.7)
+ if(!fast||red||storm){
  const grd=c.createRadialGradient(x,y,Math.min(x,y)*.46,x,y,Math.hypot(x,y));grd.addColorStop(0,'transparent')
  grd.addColorStop(1,storm?'#ff3700d9':red?'rgba(201,21,4,'+red+')':'#040c1238')
  rect(0,0,W,H,grd)
+ }
  if(fx.hurt>0&&fx.from!=null){
  c.save();c.translate(x,y);c.rotate(fx.from-p.a);c.beginPath();c.arc(0,0,110*h,-1.92,-1.22);c.lineWidth=7;c.strokeStyle='#ff4321';c.stroke();c.restore()
  }
  map(s,p,r,pad+r,pad+r)
+ if(fx.rate){
+ const right=mobile?W-138:W-pad-173,top=mobile?21:pad+6
+ rect(right-54,top,54,19,'#08151cd9')
+ txt(fx.rate+' FPS',right-27,top+14,13,'#b1ffdf','center')
+ }
  let rem=Math.max(0,Math.ceil((mode?180:95)-Math.max(0,s.time)))
  if(mode===2){
  const countdown=Math.max(0,Math.ceil(s.deadline-s.time)),nx=mobile&&W<500?pad+r:x
@@ -101,7 +116,7 @@ export function hud(s,p,fx,mode,mobile){
  }
  }
  if(!fx.ads){
- let gap=7-2*(p.duck||0)+(p.moving?4:0)+fx.flash*32
+ let gap=p.gun===8?6:Math.min(50,3+radius(p,false)*H*.5/Math.tan((fx.fov||74)*PI/360)+fx.flash*13)
  for(let s of [-1,1])for(let [width,col] of [[3,'#0008'],[1.6,'white']]){
  line(x+gap*s,y,x+(gap+8)*s,y,col,width);line(x,y+gap*s,x,y+(gap+8)*s,col,width)}
  }

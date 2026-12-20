@@ -1,7 +1,7 @@
 import {guns,allies} from './arsenal.js'
 import {blocks,rayBox} from './sim.js'
 import {eye,drop} from './motion.js'
-const jitter=n=>(Math.random()-.5)*n
+import {pattern} from './spread.js'
 // Intersect the swept segment with a capped vertical cylinder. Time is normalized
 // to the current simulation step so a high speed round cannot skip a thin target.
 function cylinder(x,y,z,dx,dy,dz,r,low,high){
@@ -13,20 +13,21 @@ function cylinder(x,y,z,dx,dy,dz,r,low,high){
  return first<=Math.min(exit,Math.max(t0,t1))?first:Infinity
 }
 function contact(game,b,dx,dy,dz){
- let best=dy<0?-b.y/dy:Infinity,hit=null,head=false
+ let best=dy<0?-b.y/dy:Infinity,hit=null,head=false,surface=null
+ const x1=Math.min(b.x,b.x+dx),x2=Math.max(b.x,b.x+dx),z1=Math.min(b.z,b.z+dz),z2=Math.max(b.z,b.z+dz)
  for(const o of blocks){
- if(o.x1>Math.max(b.x,b.x+dx)||o.x2<Math.min(b.x,b.x+dx)||o.z1>Math.max(b.z,b.z+dz)||o.z2<Math.min(b.z,b.z+dz))continue
+ if(o.x1>x2||o.x2<x1||o.z1>z2||o.z2<z1||o.h<Math.min(b.y,b.y+dy))continue
  const d=rayBox(b.x,b.y,b.z,dx,dy,dz,o)
- if(d<best)best=d
+ if(d<best){best=d;surface=o}
  }
  for(const q of game.players){
- if(q===b.owner||allies(q,b.owner)||q.hp<=0||q.safe>game.time)continue
+ if(q.x<x1-.31||q.x>x2+.31||q.z<z1-.31||q.z>z2+.31||q===b.owner||allies(q,b.owner)||q.hp<=0||q.safe>game.time)continue
  const x=b.x-q.x,y=b.y-q.y,z=b.z-q.z,neck=1.55-drop(q)
  const body=cylinder(x,y,z,dx,dy,dz,.304,0,neck)
  const skull=cylinder(x,y,z,dx,dy,dz,.168,neck,neck+.345)
  if(Math.min(body,skull)<best){best=Math.min(body,skull);hit=q;head=skull<body}
  }
- return {t:best,hit,head}
+ return {t:best,hit,head,surface}
 }
 export function shoot(game,p,i){
  const g=guns[p.gun]
@@ -48,31 +49,50 @@ export function shoot(game,p,i){
  }
  p.cd=(p.bot?g.rate*1.65:g.rate)+Math.max(-.015,p.cd)
  p.mag--;p.clips[p.slot]=p.mag
- const cone=p.bot?.115:p.ground?((i.ads?.0012:g.spread)+Math.min(1,Math.hypot(p.vx,p.vz)/5.5)*.023+p.heat*.014)*(1-p.duck*.28):.085
- p.heat=Math.min(1,p.heat+.18)
  game.event('shot',p.id,p.gun)
- for(let n=0;n<g.pellets;n++){
- const spread=g.pellets>1?Math.max(cone,g.spread):cone
- const a=p.a+jitter(spread),pitch=p.b+jitter(spread),speed=g.speed*Math.cos(pitch)
- game.bullets.push({owner:p,gun:p.gun,x:p.x,y:eye(p),z:p.z,vx:speed*Math.sin(a),vy:g.speed*Math.sin(pitch),vz:-speed*Math.cos(a),dist:0,trail:n<3})
+ pattern(p,i.ads,(vx,vy,vz,n)=>{
+ game.bullets.push({owner:p,gun:p.gun,x:p.x,y:eye(p),z:p.z,vx,vy,vz,dist:0,trail:n<3||n===7,trace:null})
+ })
+ p.heat=Math.min(1,p.heat+(g.rate>.15?.32:.22))
+}
+function strike(game,b,o){
+ let axis=2
+ if(o&&Math.abs(o.h-b.y)>.0001){
+ if(Math.min(Math.abs(b.x-o.x1),Math.abs(b.x-o.x2))<.0001)axis=b.vx>0?-1:1
+ else axis=b.vz>0?-3:3
  }
+ const kind=!o?0:o.type==='box'?1:o.type==='crate'?2:3
+ game.event('impact',b.owner.id,b.x,b.y,b.z,axis,kind)
 }
 const round=v=>Math.round(v*100)/100
 export function advance(game,dt){
  const list=game.bullets,traces=game.traces
- while(traces.length&&game.time-traces[0][0]>.048)traces.shift()
+ // A single sliding window per round replaces the chain of prior segments.
+ let count=0
+ for(let j=0;j<traces.length;j++){
+ const t=traces[j]
+ if(game.time-t[0]<.065)traces[count++]=t
+ }
+ traces.length=count
  for(let n=list.length-1;n>=0;n--){
  const b=list[n],g=guns[b.gun],dx=b.vx*dt,dy=(b.vy-4.9*dt)*dt,dz=b.vz*dt
- const {t,hit,head}=contact(game,b,dx,dy,dz),k=Math.min(1,t)
+ const {t,hit,head,surface}=contact(game,b,dx,dy,dz),k=Math.min(1,t)
  const x=b.x,y=b.y,z=b.z
  b.x+=dx*k;b.y+=dy*k;b.z+=dz*k;b.vy-=9.8*dt;b.dist+=g.speed*k*dt
- if(b.trail&&traces.length<64)traces.push([round(game.time),b.owner.id,round(x),round(y),round(z),round(b.x),round(b.y),round(b.z),b.dist<g.speed*dt+.01?1:0])
+ const ended=t<=1||b.dist>135||Math.abs(b.x)>54||Math.abs(b.z)>54
+ if(b.trail&&(b.trace||traces.length<48)){
+ if(!b.trace)traces.push(b.trace=[0,b.owner.id,0,0,0,0,0,0,0,b.gun,0,0,0])
+ const a=b.trace
+ a[0]=game.time;a[2]=round(x);a[3]=round(y);a[4]=round(z)
+ a[5]=round(b.x);a[6]=round(b.y);a[7]=round(b.z)
+ a[8]=b.dist<=g.speed*dt+.001?1:0;a[10]=round(b.dist);a[11]=+ended;a[12]=k*dt
+ }
  if(t<=1){
  if(hit){
  const scale=Math.max(.58,1-Math.max(0,b.dist-g.range)*.008)
  game.hurt(hit,Math.round(g.dmg*scale*(head?1.92:1)*(b.owner.bot?(hit.bot?.26:.43):1)),b.owner,head,null,b.gun)
- }else if(b.trail)game.event('impact',b.owner.id,b.x,b.y,b.z)
+ }else strike(game,b,surface)
  }
- if(t<=1||b.dist>135||Math.abs(b.x)>54||Math.abs(b.z)>54)list.splice(n,1)
+ if(ended)list.splice(n,1)
  }
 }

@@ -21,7 +21,7 @@ A blue diamond marks a teammate. Friendly fire is disabled. Eliminate the other 
 - Press 1 for your primary, 2 for a pistol and 3 for the knife. The mouse wheel cycles equipped slots. V inspects the current weapon. Switching cancels a reload and preserves each magazine. Drawing a firearm plays a short magazine and action check. The knife has a wrist flick. Fire or aim to interrupt the animation. Press R for a full reload.
 - B opens the shop. In Strike, shopping ends when the round goes live. In the other modes the match continues while you shop.
 - Left click slashes and right click thrusts. A thrust reaches farther and recovers more slowly. Equipping the knife increases movement speed.
-- Projectiles have travel time, gravity, distance falloff and separate body and head contacts. The host tests every trajectory segment for the earliest collision. The shotgun fires eight pellets. Short tracer segments display a sample of these paths. Moving, jumping and sustained fire widen spread. Aiming and crouching improve accuracy. Weapon values are fictional game balance settings.
+- Projectiles have travel time, gravity, distance falloff and separate body and head contacts. The host tests every trajectory segment for the earliest collision. The shotgun fires eight pellets. A brief streak follows each visible round. Spent casings tumble away from the weapon. A shot can kick up dust, leave a mark or strike sparks. The crosshair expands with the circular spread of your weapon. Movement, jumping and sustained bursts open up the spread. Aim, crouch or pause between bursts to tighten it. Weapon values are fictional game balance settings.
 - On mobile, tap the cash button to buy or a weapon name to switch. Drag on the right or on FIRE to aim. Tap ADS to toggle sights. Select Edge for SLASH and STAB. The outer edge of the movement stick activates sprint. You can also enable touch controls manually in Settings.
 
 ## Play and customize
@@ -34,7 +34,13 @@ Open Controls from the lobby or pause menu. Select an action, then press a keybo
 - Tab shows scores. F toggles fullscreen. Esc opens the menu.
 - On touch screens, use the stick to move and drag to aim. Tap LOW for crouch and ADS for the sight.
 - Operator lets you preview standing, running, crouching and ragdoll physics. Drag to rotate.
-- Settings offers dimmer flashes and reduced camera motion. Use Adaptive graphics to adjust resolution automatically.
+- Settings offers dimmer flashes and reduced camera motion. Adaptive graphics adjusts resolution automatically.
+
+### High refresh displays
+
+In Settings, select **Competitive · 120 FPS target** under Graphics before deploying. This preset shows a live frame counter, adapts the render resolution, simplifies lighting, lowers distant detail and refreshes the HUD separately. The software renderer also skips decorative skyline models.
+
+120 FPS requires a frame every 8.33 ms. Your display, browser, graphics hardware and power settings affect the result. A 60 Hz display can show at most 60 distinct frames per second. Movement and collisions stay on a fixed 60 Hz simulation. Camera movement interpolates between ticks on faster displays.
 
 ## Build
 
@@ -58,7 +64,10 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | `src/materials.js` | WebP texture sheets, surface mapping, material detail and loading |
 | `src/handling.js` | Draw and reload animation timing, support hand, magazines and slides |
 | `src/arsenal.js` and `src/shop.js` | Weapon handling, costs, magazine state and purchasing interface |
-| `src/flight.js` | Projectile paths, obstruction checks, hit volumes and melee |
+| `src/flight.js` and `src/spread.js` | Projectile paths, circular dispersion, pellet patterns, cover and hit testing |
+| `src/roundfx.js` and `src/casings.js` | Streaks, contact marks, dust, sparks, muzzle flash and ejected cases |
+| `src/craft.js` | Curved glove panels, grip geometry and blade facets |
+| `src/pacing.js` | Resolution bounds, frame timing and refresh targets |
 | `src/rounds.js` | Strike teams, buy timer, win conditions and payouts |
 | `src/motion.js` | Acceleration, braking, gait, crouch, view height, landing and camera motion |
 | `src/body.js` and `src/operator.js` | Moving joints, knee bends, boot planting, body mesh and ragdoll solver |
@@ -90,8 +99,10 @@ node build.mjs
 node bench.mjs current 240
 node bench.mjs burst 240
 node bench.mjs stress 240
+node bench.mjs competitive 240
+node bench.mjs competitive-combat 240
 ```
 
-The headless software benchmark uses a fixed camera path and eleven opponents. It skips 20 warm-up frames. The burst run repeats a nearby frag every 48 frames. The stress run adds smoke and three ragdolls. This measures scene rendering and excludes the HUD, networking, game simulation, browser compositing and hardware graphics. It cannot predict a particular device’s frame rate.
+The headless software benchmark uses a fixed camera path and eleven opponents. It skips 20 warm-up frames. The burst run repeats a nearby frag every 48 frames. The stress run adds smoke and three ragdolls. Competitive locks the initial render scale for a repeatable workload. The combat case adds eight simultaneous streaks and recurring muzzle and surface effects. This measures scene rendering and excludes the HUD, networking, game simulation, browser compositing and hardware graphics. It cannot predict a particular device’s frame rate.
 
 For historical comparisons, place a copy of the previous build’s source folder in `output/v2/src` before running the v2 or v2burst benchmark. Historical versions are not required for the three commands above. The build writes dependency notices to `dist/licenses.txt`.
