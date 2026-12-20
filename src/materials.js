@@ -1,8 +1,8 @@
-// All three sheets load while the lobby is open. A slow connection still
+// All material sheets load while the lobby is open. A slow connection still
 // allows play. Existing textures update in place when decoding completes.
 import * as T from 'three'
 import {paint} from './paint.js'
-const urls=['fieldkit.webp','terrain.webp','facades.webp']
+const urls=['fieldkit.webp','terrain.webp','facades.webp','atelier.webp']
 const sheets=[],pending=urls.map(()=>[]),cache=new Map()
 let started=false
 export function primeMaterials(){
@@ -52,23 +52,35 @@ function materialTile(idx){
  t.wrapS=t.wrapT=T.MirroredRepeatWrapping
  t.userData.tile=true;cache.set(idx,t);return t
 }
-export function finishKit(soft,k){
+// The dorsal panel and finger leather are unwrapped to their own UVs.
+// Only the gunmetal and stock use a continuous world-scale projection.
+function surface(i){
+ if(cache.has(i+4))return cache.get(i+4)
+ const t=paint(512,512,(g,w,h)=>fill(g,['#82705b','#433731','#45474b','#78422c'][i],w,h))
+ finish(t,3,(g,img,w,h)=>cell(g,img,i,w,h))
+ t.wrapS=t.wrapT=i<2?T.ClampToEdgeWrapping:T.MirroredRepeatWrapping
+ t.userData.tile=i>=2;cache.set(i+4,t);return t
+}
+export function finishKit(soft){
  function coat(idx,color,span,roughness,metalness,relief){
- const map=materialTile(idx)
+ const map=idx>=4?surface(idx-4):materialTile(idx)
  const m=new T.MeshStandardMaterial({map,color,roughness,metalness})
+ if(idx===3&&metalness===.5)m.emissive.setHex(0x171c23)
  if(idx===3&&metalness===.42){m.emissive.setHex(0x394653);m.color.multiplyScalar(1.54)}
  if(!soft&&relief){m.bumpMap=map;m.bumpScale=relief}
- m.userData.span=span
+ if(span)m.userData.span=span
  return m
  }
- const worn=coat(0,0xbac3cc,.26,.41,.31,.00019)
+ const worn=coat(6,0xfffafa,.45,.39,.34,.00014)
  const trim=coat(3,0xb8c0ca,.19,.32,.5,.00023)
  const grip=coat(1,0x777c7a,.059,.69,.03,.00052)
  return {
- black:coat(0,0x707782,.235,.53,.26,.00013),mid:worn,steel:trim,
- accent:coat(3,[0xc8ae88,0x789599,0x879578,0xc1714b,0x908071,0xadcbd1][k]||0x91a0af,.16,.52,.25,.00029),
- glove:coat(1,0xe1c493,.098,.9,.01,.00055),grip,
- seam:coat(1,0xffefcc,.036,.78,.02,0),
+ black:coat(6,0x888f99,.31,.46,.21,.00012),mid:worn,steel:trim,
+ glove:coat(1,0x897d6a,.108,.91,.01,.00036),grip,
+ hide:coat(5,0xfaf8f6,0,.72,.03,.00042),
+ dorsal:coat(4,0xf8f5ef,0,.69,.04,.0005),
+ walnut:coat(7,0xfff4e4,.384,.48,.06,.00024),
+ seam:coat(1,0xdfbe96,.036,.78,.02,0),
  cloth:coat(2,0xc5c9b9,.31,.88,.01,.00056),
  orange:coat(3,0xff9a39,.085,.53,.12,.00032),
  edge:coat(3,0xeef5ff,.32,.23,.42,.00013)

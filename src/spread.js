@@ -15,9 +15,9 @@ export function radius(p,ads){
 }
 // Distribute pellets across successive equal-area annuli, rotating the
 // pattern on every shot. Ordinary rounds cluster more toward the center.
-export function pattern(p,ads,emit,rand=Math.random){
+export function pattern(p,ads,emit,rand=Math.random,axis=p){
  const g=guns[p.gun],size=radius(p,ads)
- const a=Math.sin(p.a),c=Math.cos(p.a),b=Math.sin(p.b),h=Math.cos(p.b)
+ const a=Math.sin(axis.a),c=Math.cos(axis.a),b=Math.sin(axis.b),h=Math.cos(axis.b)
  const turn=rand()*Math.PI*2
  for(let i=0;i<g.pellets;i++){
  const many=g.pellets>1

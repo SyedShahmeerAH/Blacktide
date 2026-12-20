@@ -1,47 +1,111 @@
-let ac,gain,noise,lowpass
+import {clips} from './samples.js'
+import {guns} from './arsenal.js'
+// Decode one mono bank on first user interaction. No per-shot downloads or
+// decoding and no work in the render loop for continuous sounds.
+const getBank=()=>fetch('field.mp3').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)
+let recording=getBank(),loading=false
+const voices=new Set(),variants=new Uint8Array(8)
+let ac,gain,lowpass,bank,enabled=false,live=false,wind,impactAt=-1
+const vary=amount=>1+(Math.random()-.5)*amount
+function syncWind(){
+ if(wind){wind.stop();wind=null}
+ if(!enabled||!bank||!live)return
+ const [start,duration]=clips.wind
+ wind=ac.createBufferSource();wind.buffer=bank;wind.loop=true
+ wind.loopStart=start;wind.loopEnd=start+duration
+ const g=ac.createGain();g.gain.value=.048
+ wind.connect(g).connect(lowpass);wind.start(0,start)
+}
+export function ambience(on){
+ live=on
+ if(!on){
+ for(const v of voices)v.stop()
+ voices.clear()
+ if(ac){lowpass.frequency.cancelScheduledValues(ac.currentTime);lowpass.frequency.value=19000}
+ }
+ syncWind()
+}
 export function sound(on){
  if(!window.AudioContext)return
  if(!ac){
- ac=new AudioContext();gain=ac.createGain();gain.connect(ac.destination);lowpass=ac.createBiquadFilter();lowpass.type="lowpass";lowpass.frequency.value=19000;lowpass.Q.value=-3;lowpass.connect(gain)
- noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate)
- let d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1
+ ac=new AudioContext()
+ gain=ac.createGain()
+ const limit=ac.createDynamicsCompressor()
+ limit.threshold.value=-12;limit.ratio.value=6;limit.knee.value=12;limit.attack.value=.003;limit.release.value=.16
+ gain.connect(limit).connect(ac.destination)
+ lowpass=ac.createBiquadFilter();lowpass.type='lowpass';lowpass.frequency.value=19000;lowpass.Q.value=-3;lowpass.connect(gain)
+ }
+ if(on&&!bank&&!loading){
+ loading=true
+ const data=recording||getBank()
+ recording=null
+ data.then(bytes=>bytes&&ac.decodeAudioData(bytes)).then(b=>{bank=b;syncWind()}).catch(()=>{}).finally(()=>{loading=false})
  }
  if(ac.state==='suspended')ac.resume().catch(()=>{})
- gain.gain.value=on?.32:0
+ if(enabled!==on||!on){enabled=on;gain.gain.value=enabled?.78:0;syncWind()}
 }
-export function tone(f=460,to=240,len=.07,vol=.14,wait=0,pan=0){
- if(!ac||!gain.gain.value)return
- let t=ac.currentTime+wait,g=ac.createGain(),s=f?ac.createOscillator():ac.createBufferSource()
- if(f){s.type='sine';s.frequency.setValueAtTime(f,t);s.frequency.exponentialRampToValueAtTime(to,t+len)}
- else s.buffer=noise
- g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+len)
- let filter=ac.createBiquadFilter();filter.type='lowpass';filter.frequency.value=f?5000:to
- s.connect(filter).connect(g)
- if(ac.createStereoPanner){let p=ac.createStereoPanner();p.pan.value=pan;g.connect(p).connect(lowpass)}
- else g.connect(lowpass)
- s.start(t);s.stop(t+len+.01)
+export function play(name,volume=.35,pan=0,rate=1,wait=0,distance=0,priority=false){
+ if(!enabled||!bank||!clips[name]||volume<.008)return
+ // Leave headroom for local shots under heavy automatic fire.
+ if(voices.size>=(priority?40:30)){
+ if(!priority)return
+ const oldest=voices.values().next().value
+ voices.delete(oldest);oldest.stop()
+ }
+ const [offset,duration]=clips[name],v=ac.createBufferSource()
+ v.buffer=bank;v.playbackRate.value=rate
+ let end=v
+ if(distance>5){
+ const eq=ac.createBiquadFilter();eq.type='lowpass';eq.Q.value=-2
+ eq.frequency.value=Math.max(1320,16200/(1+.119*distance))
+ end=end.connect(eq)
+ }
+ const level=ac.createGain()
+ level.gain.value=volume/(1+distance*.136)
+ end=end.connect(level)
+ if(pan&&ac.createStereoPanner){
+ const lr=ac.createStereoPanner()
+ lr.pan.value=Math.max(-1,Math.min(1,pan));end=end.connect(lr)
+ }
+ end.connect(lowpass)
+ voices.add(v)
+ v.onended=()=>{voices.delete(v);v.disconnect()}
+ const start=ac.currentTime+wait+distance/343
+ v.start(start,offset,duration)
+ v.stop(start+duration/rate+.003)
 }
+// Interface clicks and announcements use a short recorded latch.
+export function clickSound(){play('lever',.16,0,1.36*vary(.1))}
 export function blast(k,d,a){
- let v=1/(1+d*.19),p=Math.sin(a)*.88
- tone(0,d>10?1300:4900,.31,1.8*v,0,p)
- tone([162,213,116,186,96,81,249,138][k],38,.27,v*1.4,0,p)
- tone(0,720,.58,.88*v,.05,p);tone(0,3100,.16,.34*v,.09,p)
+ const pan=Math.sin(a)*.9
+ play('shot'+k+(variants[k]++%2?'b':'a'),[.99,.78,1,.98,1.18,1.2,.85,1.02][k],pan,vary(.044),0,d,!d)
+ if(d>12)return
+ if(k===4||k===5){
+ if(k===4){
+ play('pump',.52,pan,.93,.145,d);play('lever',.49,pan,1,.359,d)
+ }else play('bolt',.44,pan,1.43,.142,d)
+ }else if(!d)play('lever',.17,.17,1.49,.024)
+ if(!d||d<4)play('shell',k===4?.106:.175,.55+Math.random()*.28,vary(.23),.38+Math.random()*.19+(k===4||k===5?.17:0),d)
+}
+export function impactSound(e,d,bearing){
+ if(!enabled||d>28||ac.currentTime-impactAt<.032)return
+ impactAt=ac.currentTime
+ const pan=Math.sin(bearing)*.91
+ const m=e[6]
+ play(['stone','metal','wood','stone'][m]||'stone',.44,pan,vary(.27),0,d)
+ if((m===1||m===3)&&Math.random()<.19)play('ping',.21,pan,vary(.24),.015,d)
+}
+export function detonation(kind,d,bearing){
+ const p=Math.sin(bearing)*.87
+ if(kind===2){
+ play('gas',.46,p,1,0,d)
+ play('hiss',.37,p,.58,.26,d);return
+ }
+ play('blast',1.29,p,kind?1.53:.87,0,d,true)
+ play('far',kind?.55:1.28,-p*.54,kind?1.33:.68,.082,d,true)
+ if(!kind)play('stone',.44,p*.65,.75,.16,d)
 }
 
-// Stereo transients, reflected tails and the lower impact arrive in layers.
-export function detonation(kind,distance,bearing){
- const v=.97/(1+distance*.075),p=Math.sin(bearing)*.87,delay=distance/335
- if(kind===2){tone(0,2200,1.8,v*.79,delay,p);return}
- tone(0,kind?9940:4690,.16,1.74*v,delay,p)
- tone(0,kind?4300:1280,.49,1.42*v,delay+.016,p)
- tone(kind?860:138,kind?284:37,kind?.14:.63,1.28*v,delay+.006,p)
- if(!kind){
- tone(0,480,1.18,2.4*v,delay+.03,p)
- tone(71,29,.94,v*.98,delay+.038,p)
- for(let j=0;j<5;j++)tone(0,1650+j*740,.09,.31*v,delay+.092+.31*Math.random(),Math.random()*1.8-.9)
- }
- for(let j=0;j<3;j++)tone(0,kind?3450:1080,.42+j*.24,.53*v/(j+1),delay+.081*(j+1),j%2?p:-p*.77)
-}
 export function deafen(power,duration){
  if(!ac||!gain.gain.value)return
  const t=ac.currentTime,c=lowpass.frequency
@@ -58,31 +122,35 @@ export function deafen(power,duration){
  osc.connect(vol).connect(gain);osc.start(t);osc.stop(t+duration+.4)
  }
 }
-export function footfall(p,step,d=0,pan=0){
- const v=(p.duck>.5?.22:p.moving===2?.98:.66)/(1+d*.38)
- const side=pan||((step&1)?.13:-.13)
- tone(0,235+Math.random()*135,.19,v*1.25,0,side)
- tone(112+Math.random()*22,49,.115,v*.4,.004,side)
- tone(0,1180+Math.random()*850,.18,v*.31,.026,side)
- if(p.moving===2)tone(0,4210,.18,v*.13,.061,-side)
+export function footfall(p,step,d=0,pan=0,map=0){
+ const v=(p.duck>.5?.105:p.moving===2?.41:.284)/(1+d*.18)
+ const side=pan||((step&1)?.12:-.12)
+ play(['Stone','Sand','Snow'][map]+((step&1)?'R':'L'),v,side,vary(.125)*(p.moving===2?1.1:.96),0,d)
+ if(p.moving===2&&!d)play('cloth',.082,-side,vary(.2)*1.43,.015)
 }
-
-// Crossings are measured against the authoritative draw clock. Nothing is
-// scheduled beyond the current beat, so a second switch cuts the old one.
 export function equipmentSounds(fx,p,now,drawLength){
- if(!p.hp||p.drawAt<-4||p.reload)return
- const k=p.gun,t=(now-p.drawAt)/drawLength(k)
+ if(!p.hp)return
+ if(fx.ground!==undefined&&fx.ground!==p.ground){
+ if(p.ground)play('hit',.27,0,.8)
+ play('cloth',.2,0,p.ground?1.2:.91)
+ }
+ fx.ground=p.ground
+ if(fx.inspect!==p.inspectAt&&now-p.inspectAt<.42)play('cloth',.19,-.13,.88)
+ fx.inspect=p.inspectAt
+ const k=p.gun,re=p.reload>0
+ if(!re&&p.drawAt<-4){fx.reloading=false;return}
+ const t=re?1-p.reload/guns[k].reload:(now-p.drawAt)/drawLength(k)
  if(t<0||t>=1)return
- const prev=fx.drawAt===p.drawAt&&fx.drawGun===k?fx.drawBeat:-1
- fx.drawAt=p.drawAt;fx.drawGun=k;fx.drawBeat=t
+ const prev=fx.drawAt===p.drawAt&&fx.drawGun===k&&fx.reloading===re&&fx.drawBeat<=t?fx.drawBeat:-1
+ fx.drawAt=p.drawAt;fx.drawGun=k;fx.drawBeat=t;fx.reloading=re
  const crossed=v=>prev<v&&t>=v
- if(crossed(.02))tone(0,860,.16,.29)
+ if(crossed(.012))play('cloth',.26,-.13,1.23)
  if(k===8){
- if(crossed(.27)){tone(0,3720,.24,.22);tone(2440,1560,.13,.043)}
- if(crossed(.76))tone(0,720,.086,.23)
+ if(crossed(.22))play('blade',.43,.15,1.22)
+ if(crossed(.73))play('cloth',.15,.15,1.4)
  }else{
- if(crossed(.3))tone(0,1410,.1,.21)
- if(crossed(.5)){tone(0,2450,.091,.36);tone(145,57,.078,.19)}
- if(crossed(.65)){tone(0,k>=6?5100:3980,.088,.29);tone(872,300,.05,.064)}
+ if(crossed(re?.224:.285))play(k===4?'lever':'eject',.39,-.15,re?1.06:1.38)
+ if(crossed(re?.565:.448))play('mag',.48,-.12,re?1:1.52)
+ if(crossed(re?.744:.62))play(k===4?'pump':k>=6?'gun':'rack',.39,.2,re?1.04:1.36)
  }
 }

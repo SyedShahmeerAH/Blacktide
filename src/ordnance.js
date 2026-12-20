@@ -63,7 +63,12 @@ export function burst(g,q){
 export function ordnance(g,dt){
  for(let j=g.clouds.length-1;j>=0;j--)if(g.time>=g.clouds[j].end)g.clouds.splice(j,1)
  for(let j=g.bombs.length-1;j>=0;j--){
- let q=g.bombs[j];flight(q,dt)
+ let q=g.bombs[j]
+ const vx=q.vx,vy=q.vy,vz=q.vz
+ flight(q,dt)
+ if((vx*q.vx<0||vz*q.vz<0||vy< -1.6&&q.vy>0)&&g.time>(q.soundAt??-1)){
+ q.soundAt=g.time+.09;g.event('bounce',q.id,q.x,q.y,q.z)
+ }
  if(g.time>=q.at){g.bombs.splice(j,1);burst(g,q)}
  }
 }

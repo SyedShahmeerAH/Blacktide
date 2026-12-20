@@ -1,3 +1,4 @@
+import {outlet} from './muzzle.js'
 import {guns,allies} from './arsenal.js'
 import {blocks,rayBox} from './sim.js'
 import {eye,drop} from './motion.js'
@@ -49,10 +50,29 @@ export function shoot(game,p,i){
  }
  p.cd=(p.bot?g.rate*1.65:g.rate)+Math.max(-.015,p.cd)
  p.mag--;p.clips[p.slot]=p.mag
- game.event('shot',p.id,p.gun)
+ // The reticle selects a convergence point only. Sweep the whole reach
+ // of the gun first so that a barrel against a wall cannot fire through it.
+ const {right,up,forward}=outlet(p.gun,!!i.ads,p.duck)
+ const sa=Math.sin(p.a),ca=Math.cos(p.a),sb=Math.sin(p.b),cb=Math.cos(p.b)
+ const fx=sa*cb,fy=sb,fz=-ca*cb
+ const sight={x:p.x,y:eye(p),z:p.z,owner:p}
+ const start={x:p.x-sa*sb*up,y:sight.y+cb*up,z:p.z+ca*sb*up,owner:p}
+ const dx=fx*forward+ca*right,dy=fy*forward,dz=fz*forward+sa*right
+ const obstruction=contact(game,start,dx,dy,dz)
+ const blocked=obstruction.t<=1
+ game.event('shot',p.id,p.gun,blocked)
+ const reach=blocked?Math.max(0,obstruction.t-.0001):1
+ const x=start.x+dx*reach,y=start.y+dy*reach,z=start.z+dz*reach
+ const d=blocked?56:Math.max(forward+.25,Math.min(1,contact(game,sight,fx*56,fy*56,fz*56).t)*56)
+ const ax=sight.x+fx*d-x,ay=sight.y+fy*d-y,az=sight.z+fz*d-z
+ const axis={a:Math.atan2(ax,-az),b:Math.atan2(ay,Math.hypot(ax,az))}
  pattern(p,i.ads,(vx,vy,vz,n)=>{
- game.bullets.push({owner:p,gun:p.gun,x:p.x,y:eye(p),z:p.z,vx,vy,vz,dist:0,trail:n<3||n===7,trace:null})
- })
+ const b={owner:p,gun:p.gun,x,y,z,vx,vy,vz,dist:0,trail:n<3||n===7,trace:null}
+ if(blocked){
+ b.x=start.x+dx*obstruction.t;b.y=start.y+dy*obstruction.t;b.z=start.z+dz*obstruction.t
+ resolve(game,b,obstruction)
+ }else game.bullets.push(b)
+ },Math.random,axis)
  p.heat=Math.min(1,p.heat+(g.rate>.15?.32:.22))
 }
 function strike(game,b,o){
@@ -87,12 +107,15 @@ export function advance(game,dt){
  a[5]=round(b.x);a[6]=round(b.y);a[7]=round(b.z)
  a[8]=b.dist<=g.speed*dt+.001?1:0;a[10]=round(b.dist);a[11]=+ended;a[12]=k*dt
  }
- if(t<=1){
+ if(t<=1)resolve(game,b,{hit,head,surface})
+ if(ended)list.splice(n,1)
+ }
+}
+function resolve(game,b,{hit,head,surface}){
+ const g=guns[b.gun]
  if(hit){
+ if(hit.hp<=0)return
  const scale=Math.max(.58,1-Math.max(0,b.dist-g.range)*.008)
  game.hurt(hit,Math.round(g.dmg*scale*(head?1.92:1)*(b.owner.bot?(hit.bot?.26:.43):1)),b.owner,head,null,b.gun)
  }else strike(game,b,surface)
  }
- if(ended)list.splice(n,1)
- }
-}

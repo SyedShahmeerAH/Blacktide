@@ -8,7 +8,7 @@ function shell(red){
  const colors=[],c=new T.Color()
  for(let i=0;i<g.attributes.position.count;i++){
  const j=i%sections.length
- c.setHex(j>=sections.length-2?0x241a0e:red&&j>4?0xb9371b:j===1||j===2||j===sections.length-3?0xffdf86:j===3?0x644527:0xc48a3e)
+ c.setHex(j>=sections.length-2?0x241a0e:red&&j>4?0xb9371b:j===1||j===2||j===sections.length-3?0xd8b675:j===3?0x644527:0xad7741)
  colors.push(c.r,c.g,c.b)
  }
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));return g
@@ -33,9 +33,9 @@ export class Casings{
  this.last=p.shot
  const q=this.pool[this.next++%this.pool.length],m=q.mesh
  m.geometry=k===4?this.red:this.brass
- m.scale.set(1,k>=6?.57:k===1?.7:1,1)
+ m.scale.set(.84,k>=6?.48:k===1?.61:.79,.84)
  q.start.set(k>=6?.036:.058,k>=6?.04:.032,k>=6?-.08:-.16).applyEuler(gun.rotation).add(gun.position)
- q.v.set(1.58+Math.random()*.43,1.62+Math.random()*.4,.29+Math.random()*.3)
+ q.v.set(1.82+Math.random()*.51,.62+Math.random()*.38,.3+Math.random()*.28)
  q.spin=17+Math.random()*21;q.life=.38
  }
  for(const q of this.pool){

@@ -1,13 +1,13 @@
 // All dimensions and balance values are game units. Slots are primary, sidearm, blade.
 export const guns=[
- ['AR-41','Assault rifle',2450,30,29,.105,1.73,.010,.013,295,37],
- ['Kite-9','SMG',1150,40,20,.071,1.33,.006,.02,230,19],
- ['MR-7','Marksman',3100,12,67,.39,2,.024,.011,360,55],
- ['Flux','Carbine',1850,24,32,.127,1.61,.008,.011,305,39],
- ['Breaker','Shotgun',1550,7,17,.73,2.28,.037,.096,200,8],
- ['Horizon','Bolt rifle',4150,5,112,1.14,2.63,.055,.022,425,80],
- ['P-12','Sidearm',0,15,28,.19,1.23,.012,.016,240,21],
- ['Titan','Heavy pistol',700,8,51,.32,1.53,.021,.014,281,30],
+ ['AR-15','Assault rifle',2450,30,29,.105,1.73,.010,.013,295,37],
+ ['Carl Gustaf m/45','SMG',1150,40,20,.071,1.33,.006,.02,230,19],
+ ['SKS','Marksman',3100,12,67,.39,2,.024,.011,360,55],
+ ['AK-47','Assault rifle',1850,24,32,.127,1.61,.008,.011,305,39],
+ ['Mossberg 500','Shotgun',1550,7,17,.73,2.28,.037,.096,200,8],
+ ['Tikka T3','Bolt rifle',4150,5,112,1.14,2.63,.055,.022,425,80],
+ ['Walther PPQ','Sidearm',0,15,28,.19,1.23,.012,.016,240,21],
+ ['M1911','Heavy pistol',700,8,51,.32,1.53,.021,.014,281,30],
  ['Edge','Combat knife',0,0,45,.4,0,0,0,0,0]
 ].map(([name,type,price,mag,dmg,rate,reload,kick,spread,speed,range],id)=>({id,name,type,price,mag,dmg,rate,reload,kick,spread,speed,range,slot:id<6?0:id<8?1:2,pellets:id===4?8:1}))
 export const stock=[

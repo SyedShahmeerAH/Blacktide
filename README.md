@@ -12,11 +12,17 @@ Blacktide is an original multiplayer first-person shooter for desktop and touch 
 
 ## Strike
 
-You start with $1,200, a P-12 and an Edge knife. A Kite-9 costs $1,150. Alternatively, a Titan pistol and body armor use the whole starting budget. Winning earns $2,300 and other rounds pay $1,650. Eliminations add $300, $500 with the SMG or shotgun, and $1,000 with the knife. The balance caps at $12,000. Survivors keep their weapons, unspent grenades and remaining armor. Magazines refill between rounds. Defeated players keep cash and restart with the basic pistol and knife.
+You start with $1,200, a Walther PPQ and an Edge knife. A Carl Gustaf m/45 costs $1,150. Alternatively, an M1911 pistol and body armor use the whole starting budget. Winning earns $2,300 and other rounds pay $1,650. Eliminations add $300, $500 with the SMG or shotgun, and $1,000 with the knife. The balance caps at $12,000. Survivors keep their weapons, unspent grenades and remaining armor. Magazines refill between rounds. Defeated players keep cash and restart with the basic pistol and knife.
 
 A blue diamond marks a teammate. Friendly fire is disabled. Eliminate the other team or have more players alive after 85 seconds. Remaining health plus armor breaks ties, with equal totals drawing the round. A nine-round limit handles repeated draws.
 
 ## Weapons and movement
+
+The first-person models are original, lightweight interpretations of the AR-15, Carl Gustaf m/45, SKS, AK-47, Mossberg 500, Tikka T3, Walther PPQ and M1911. They use the existing arcade balance and magazine capacities. Other players carry simpler versions of each model.
+
+The reticle selects a point to aim toward. The host sweeps the space occupied by the gun to catch point-blank obstructions, then starts the projectile at the resting muzzle. The local flash and initial streak follow the animated barrel in the separate first-person camera. Aiming through a sight hides your own near tracer and flash. Impacts and other players’ rounds remain visible.
+
+Sound effects use a single preloaded MP3 with 44 clips. After a user gesture the browser decodes the bank once. Gunfire, steps, equipment, surface hits and ambience use recorded samples. The mix applies stereo position and distance filtering. See [audio credits](AUDIO.md) for the full list of recordings and substitutions.
 
 - Press 1 for your primary, 2 for a pistol and 3 for the knife. The mouse wheel cycles equipped slots. V inspects the current weapon. Switching cancels a reload and preserves each magazine. Drawing a firearm plays a short magazine and action check. The knife has a wrist flick. Fire or aim to interrupt the animation. Press R for a full reload.
 - B opens the shop. In Strike, shopping ends when the round goes live. In the other modes the match continues while you shop.
@@ -64,7 +70,7 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | `src/materials.js` | WebP texture sheets, surface mapping, material detail and loading |
 | `src/handling.js` | Draw and reload animation timing, support hand, magazines and slides |
 | `src/arsenal.js` and `src/shop.js` | Weapon handling, costs, magazine state and purchasing interface |
-| `src/flight.js` and `src/spread.js` | Projectile paths, circular dispersion, pellet patterns, cover and hit testing |
+| `src/muzzle.js`, `src/flight.js` and `src/spread.js` | Projectile paths, circular dispersion, pellet patterns, cover and hit testing |
 | `src/roundfx.js` and `src/casings.js` | Streaks, contact marks, dust, sparks, muzzle flash and ejected cases |
 | `src/craft.js` | Curved glove panels, grip geometry and blade facets |
 | `src/pacing.js` | Resolution bounds, frame timing and refresh targets |
@@ -74,7 +80,7 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | `src/scene.js` and `src/studio.js` | First-person weapon movement and the operator viewer |
 | `src/ordnance.js` and `src/sim.js` | Throw trajectory, cover, sight lines, blast damage, flash strength and crouching hit volumes |
 | `src/blast.js` and `src/effects.js` | Pooled blast sprites, ground dust, scorch marks, debris, sparks and smoke |
-| `src/flash.js` and `src/sound.js` | Flash recovery, afterimage, muffled audio, impact layers and footsteps |
+| `src/flash.js`, `src/sound.js` and `src/samples.js` | Flash recovery, afterimage, muffled audio, impact layers and footsteps |
 | `src/controls.js`, `src/app.js` and `src/hud.js` | Bindings, remapping UI, storage, input and on-screen prompts |
 | `src/software.js` | CPU fallback for systems without WebGL 2 |
 

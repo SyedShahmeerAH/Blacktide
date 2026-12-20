@@ -456,3 +456,71 @@ test('streaks are short, fade away and reuse a bounded effects pool',()=>{
  shells.tick(me,gun,3,1);assert(!shells.pool.some(q=>q.mesh.visible))
  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous}
 })
+
+import {barrels,outlet,hipRight,hipYaw,hipPitch,hipHeight} from './src/muzzle.js'
+import {weapon} from './src/scene.js'
+import {clips} from './src/samples.js'
+import {readFileSync} from 'node:fs'
+test('each firearm launches at its rendered resting muzzle, below the sight line',()=>{
+ const old=globalThis.document
+ globalThis.document={createElement:()=>createCanvas(1,1)}
+ try{
+ for(let k=0;k<8;k++){
+ const model=weapon(k,true,false),spec=barrels[k]
+ assert.equal(model.rig.muzzle.parent,model)
+ const g=new Game(humans,1,false),[p,q]=g.players
+ Object.assign(q,{x:0,z:41})
+ for(const ads of [false,true]){
+ g.time=5;g.bullets.length=0
+ Object.assign(p,{a:0,b:0,x:0,z:49,gun:k,duck:0,heat:0})
+ model.rotation.set(ads?0:hipPitch,ads?0:hipYaw,ads?0:-.025)
+ model.position.set(ads?0:hipRight,ads?-spec.sight:-hipHeight(k),ads?k>=6?-.5:-.392:-spec.depth)
+ const m=model.rig.muzzle.getWorldPosition(new Point3())
+ const source=outlet(k,ads)
+ assert(Math.abs(m.x-source.right)<.001&&Math.abs(m.y-source.up)<.001&&Math.abs(m.z+source.forward)<.001)
+ g.fire(p,{ads})
+ assert.equal(g.bullets.length,weaponList[k].pellets)
+ for(const b of g.bullets){
+ assert(b.y<eye(p)-.04&&b.z<p.z-.65)
+ assert(Math.abs(b.x-p.x-m.x)<.001&&Math.abs(b.y-eye(p)-m.y)<.001&&Math.abs(b.z-p.z-m.z)<.001)
+ }
+ }
+ }
+ }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old}
+})
+test('a muzzle pressed into cover cannot fire from the other side even when the eye clears it',()=>{
+ for(const ads of [false,true]){
+ const g=new Game(humans,1,false),[p,q]=g.players
+ g.time=5;Object.assign(p,{x:0,z:49,a:0,b:0});Object.assign(q,{x:0,z:44})
+ blocks.push({x1:-.8,x2:.8,z1:48.39,z2:48.55,h:1.5,type:'box'})
+ try{
+ g.fire(p,{ads})
+ assert.equal(g.bullets.length,0)
+ assert.equal(g.events.find(e=>e[0]==='shot')[3],true)
+ assert(Math.abs(g.events.find(e=>e[0]==='impact')[4]-48.55)<.00001)
+ advance(g,.09);assert.equal(q.armor,50)
+ }finally{blocks.pop()}
+ }
+})
+test('ADS suppresses the shooter flash and streak, preserving incoming rounds',()=>{
+ const old=globalThis.document
+ globalThis.document={createElement:()=>createCanvas(1,1)}
+ try{
+ const effects=new RoundFX(new Scene(),new Scene())
+ const cam=new PerspectiveCamera(70,1,.01,120)
+ const state={time:4,traces:[[4,0,.07,-.2,-1,0,0,-6,1,0,5,0,1/60]]}
+ const draw=()=>effects.draw(state,{id:0,gun:0},cam,1/60,720,1,new Point3(0,-.17,-1),true,false)
+ draw();assert(!effects.world.visible&&!effects.muzzle.visible)
+ state.traces[0][1]=1;draw();assert(effects.world.visible)
+ }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old}
+})
+test('the 96 kbps field bank has ordered, disjoint clips and covers all gun slots',()=>{
+ let end=0
+ for(const [offset,len] of Object.values(clips)){
+ assert(offset>end&&len>.05)
+ end=offset+len
+ }
+ for(let i=0;i<8;i++)for(const variant of ['a','b'])assert(clips['shot'+i+variant])
+ const seconds=readFileSync(new URL('./assets/field.mp3',import.meta.url)).length/12000
+ assert(seconds>end&&seconds<end+.5)
+})

@@ -1,3 +1,4 @@
+import {viewFov} from './muzzle.js'
 import * as T from 'three'
 import {paint} from './paint.js'
 const V=T.Vector3,cap=144
@@ -139,7 +140,7 @@ export class RoundFX{
  side.multiplyScalar(Math.max(width,1.8*min))
  return quad(this.world,n,A,B,side,row,alpha*sat(.38+width/(min*2)))
  }
- draw(s,p,cam,dt,height,ads,flash,visible,dim){
+ draw(s,p,cam,dt,height,ads,flash,visible,dim,actors){
  const q=cam.quaternion
  R.set(1,0,0).applyQuaternion(q);U.set(0,1,0).applyQuaternion(q);F.set(0,0,-1).applyQuaternion(q)
  this.pixel=2/(height*cam.projectionMatrix.elements[5])
@@ -150,19 +151,35 @@ export class RoundFX{
  const age=s.time-t[0]+this.elapsed
  if(age>.054)continue
  const local=t[1]===p.id,shotgun=t[9]===4
- const dx=t[5]-t[2],dy=t[6]-t[3],dz=t[7]-t[4]
- const f=t[11]?1:sat(.62+age/Math.max(.001,t[12]||.01667))
- const len=Math.sqrt(dx*dx+dy*dy+dz*dz),dist=(t[10]||len)-len*(1-f)
- if(dist<(local?1.45:.09))continue
- // Converge from the visible muzzle onto the simulated path. The last
- // point is always on the real contact, including very close cover.
- const offset=local?(1-ads)*sat(1-dist/11):0
- const x=t[2]+dx*f,y=t[3]+dy*f,z=t[4]+dz*f
- const a=offset*.125,b=-offset*.142
- const parallax=t[11]?0:1
- const w=shotgun?.014:.026
- const strength=(shotgun?.63:.96)*(dim?.65:1)*sat(1-age/.054)
- n=this.streak(n,cam,x+(R.x*a+U.x*b)*parallax,y+(R.y*a+U.y*b)*parallax,z+(R.z*a+U.z*b)*parallax,dx-(a*R.x+b*U.x)*len*.16,dy-(a*R.y+b*U.y)*len*.16,dz-(a*R.z+b*U.z)*len*.16,Math.min(dist*.3,shotgun?.52:1.06),w,strength)
+ // In a sight picture the muzzle is hidden by the gun. Keep enemy
+ // streaks and all impacts, but never draw a tracer across our own lens.
+ if(local&&(ads>.36||p.gun!==t[9]))continue
+ let x=t[2],y=t[3],z=t[4]
+ if(local&&t[8]){
+ // Match the two camera projections at the actual animated muzzle.
+ const ratio=1/(Math.tan(viewFov*Math.PI/360)*cam.projectionMatrix.elements[5])
+ point.set(flash.x*ratio,flash.y*ratio,flash.z).applyQuaternion(q).add(cam.position)
+ x=point.x;y=point.y;z=point.z
+ }
+ if(!local&&t[8]&&actors){
+ const actor=actors[t[1]]?.actor,gun=actor?.gun,tip=gun?.userData.tip
+ if(tip&&actor.model.visible&&gun.visible&&s.players[t[1]]?.gun===t[9]){
+ gun.localToWorld(point.fromArray(tip))
+ x=point.x;y=point.y;z=point.z
+ if(age<.029&&(!shotgun||actor.lastFlash!==t[0])){
+ const size=shotgun?.255:.17
+ n=quad(this.world,n,point,A.copy(R).multiplyScalar(size),B.copy(U).multiplyScalar(size),7,dim?.31:.85)
+ actor.lastFlash=t[0]
+ }
+ }
+ }
+ const dx=t[5]-x,dy=t[6]-y,dz=t[7]-z
+ const f=t[11]?1:sat((local&&t[8]?.24:.62)+age/Math.max(.001,t[12]||.01667))
+ const len=Math.hypot(dx,dy,dz),dist=(t[10]||len)-len*(1-f)
+ if(dist<.08)continue
+ const w=shotgun?.012:local?.016:.023
+ const strength=(shotgun?.58:.91)*(dim?.65:1)*sat(1-age/.054)
+ n=this.streak(n,cam,x+dx*f,y+dy*f,z+dz*f,dx,dy,dz,Math.min(dist*.42,len*f,shotgun?.38:local?.62:1.02),w,strength)
  }
  for(const e of this.pool){
  if(e.time<=0)continue
@@ -182,8 +199,8 @@ export class RoundFX{
  }
  finish(this.world,n)
  let count=0
- if(visible){
- const a=rand()*6.283,w=(.16+.066*rand())*(1-.74*ads)
+ if(visible&&ads<.55){
+ const a=rand()*6.283,w=(.128+.047*rand())*(1-.74*ads)
  A.set(Math.cos(a)*w,Math.sin(a)*w,0);B.set(-A.y,A.x,0)
  count=quad(this.muzzle,0,flash,A,B,7,dim?.36:.93)
  }

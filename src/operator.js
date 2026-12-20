@@ -171,8 +171,8 @@ export class Operator{
  pose(j,p,t)
  this.fit(lod);this.last=t
  }
- if(this.weapons&&this.gun!==this.weapons[p.slot]){
- m.remove(this.gun);this.gun=this.weapons[p.slot];m.add(this.gun)
+ if(this.weapons&&this.gun!==this.weapons[p.gun]){
+ m.remove(this.gun);this.gun=this.weapons[p.gun];m.add(this.gun)
  }
  this.gun.visible=true
  this.gun.position.copy(j[5]);this.gun.rotation.set(p.b*.72-(p.reload?.6:0)-(p.moving===2?.13:0),p.moving===2?.43:0,p.moving===2?.18:0)

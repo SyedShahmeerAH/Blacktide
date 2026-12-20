@@ -38,7 +38,7 @@ export function animateParts(g,k,pose,kick,cycle){
  left.position.set(-.015*reach,-.073*reach-pull,.058*reach+pull*.23)
  left.rotation.z=reach*.14
  }else{
- left.position.set(-.009*reach,-.121*reach-pull,.158*reach-.17*pull+.015*cycle)
+ left.position.set(-.009*reach,-.121*reach-pull,.158*reach-.17*pull+(k===4?.092:.015)*cycle)
  left.rotation.z=reach*.23
  }
 }

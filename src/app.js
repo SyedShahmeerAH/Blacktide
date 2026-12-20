@@ -11,7 +11,7 @@ import {View} from './scene.js'
 import {hud,resize} from './hud.js'
 import {Retina} from './flash.js'
 import {drawLength} from './handling.js'
-import {equipmentSounds,sound,tone,blast,detonation,deafen,footfall} from './sound.js'
+import {equipmentSounds,sound,play,ambience,impactSound,clickSound,blast,detonation,deafen,footfall} from './sound.js'
 import {$,icon,art} from './menu.js'
 import {primeMaterials} from './materials.js'
 primeMaterials()
@@ -65,7 +65,7 @@ function settings(){
  $('#touch').onchange=e=>{touch=opt.touch=e.target.checked;mobile.hidden=!playing||!touch;save()}
  $('#reduce').onchange=e=>{opt.reduce=e.target.checked;save()}
  $('#dim').onchange=e=>{opt.dim=e.target.checked;save()}
- $('#audio').onchange=()=>{opt.sound=!opt.sound;sound(opt.sound);tone();sync()}
+ $('#audio').onchange=()=>{opt.sound=!opt.sound;sound(opt.sound);clickSound();sync()}
 }
 function choose(i,selected,act,ico,label,desc){
  return btn(act+i,icon(ico)+'<span><b>'+label+'</b><small>'+desc+'</small></span>','choice '+(i===selected?'on':''))
@@ -165,7 +165,7 @@ const actions={
  home:back,close:back,settings,controls,resetKeys,full:fullscreen,private:privateMenu,host:()=>connect(''),
  join(){let v=$('#roomid').value.trim().toUpperCase();if(/^[A-Z0-9]{6}$/.test(v))connect(v);else notify('Enter a six-character room code.')},
  async copy(){try{await navigator.clipboard.writeText(room.code);notify('Room code copied')}catch{notify('Room code   '+room.code)}},
- sound(){opt.sound=!opt.sound;sound(opt.sound);sync();tone()},
+ sound(){opt.sound=!opt.sound;sound(opt.sound);sync();clickSound()},
  operator(){
  modal('operator','Operator','<div class="turntable"><span>Drag to rotate</span></div><div class="stances"><button data-stance="0" aria-pressed="true">Stand</button><button data-stance="1" aria-pressed="false">Run</button><button data-stance="2" aria-pressed="false">Crouch</button></div><div class="pair"><button id="detail" class="outline">Zoom in</button><button id="fall" class="primary">Test ragdoll</button></div>')
  const box=overlay.firstChild;box.classList.add('studio');inspect(box)
@@ -181,7 +181,7 @@ const actions={
 document.addEventListener('click',e=>{
  const a=e.target.closest('button')?.dataset.act
  if(!a){if(e.target===overlay&&screen!=='ready')back();return}
- sound(opt.sound);tone()
+ sound(opt.sound);clickSound()
  if(a.startsWith('order')){command('buy',+a.slice(5));if(game)buyMenu()}
  else if(/^map[0-2]$/.test(a)){opt.map=+a[3];sync();hide()}
  else if(a.startsWith('gun')){opt[+a.slice(-1)>5?'pistol':'gun']=+a.slice(-1);sync();actions.loadout()}
@@ -207,12 +207,13 @@ document.addEventListener('pointerlockchange',()=>{
 })
 function pause(){
  if(!playing||ending)return
+ if(!room)ambience(false)
  paused=true;unlock();clearInput()
  modal('pause',room?'Match live':'Paused',(room?'<p>The match continues while this menu is open.</p>':'')+btn('resume','Resume','primary')+btn('controls','Controls')+btn('settings','Settings')+btn('leave','Leave match'),'resume')
 }
-function resume(){paused=false;hide();clearInput();lock();last=performance.now()}
+function resume(){if(!room)ambience(true);paused=false;hide();clearInput();lock();last=performance.now()}
 function leave(){
- playing=false;finished=false;paused=false;clearInput();unlock();closeRoom();hide();home.hidden=false;mobile.hidden=true;game=null;state=null
+ ambience(false);playing=false;finished=false;paused=false;clearInput();unlock();closeRoom();hide();home.hidden=false;mobile.hidden=true;game=null;state=null
 }
 function setup(){
  try{if(!view)view=new View(world,opt.quality);view.resize(opt.quality);view.reset();resize($('#hud'),opt.quality===4)}
@@ -233,7 +234,7 @@ function begin(multi){
 function launch(host){
  seq=0;kind=-1;sendCast=false;ending=0;me=state.players[myId];aim={a:me.a,b:me.b}
  fx={retina:new Retina(),canvas:world,steps:[],hurt:0,flash:0,msgTime:0,feed:[],hit:0,step:0,from:null}
- playing=true;finished=false;paused=false;clearInput();hide();home.hidden=true;mobile.hidden=!touch
+ ambience(true);playing=true;finished=false;paused=false;clearInput();hide();home.hidden=true;mobile.hidden=!touch
  simX=me.x;simY=me.y;simZ=me.z;lastUI=-100
  view.warmSlots(me.slots)
  last=performance.now();frameTime=last;meterAt=last;frameCount=0;acc=0;lastNet=0;sendTick=0
@@ -264,7 +265,10 @@ function events(ev){
  for(let e of ev){
  let [kind,j,q]=e,p=state.players[j],local=j===myId
  if(kind==='cast'){
- if(local){message(types[q].toUpperCase()+' OUT');tone(0,3700,.09,.48);tone(0,800,.27,.32,.055)}
+ if(local){message(types[q].toUpperCase()+' OUT');play('lever',.33,.14,.93);play('swing',.31,-.1,1.09,.053)}
+ }else if(kind==='bounce'){
+ const d=Math.hypot(e[2]-me.x,e[4]-me.z)
+ if(d<23)play('metal',.37,Math.sin(Math.atan2(e[2]-me.x,me.z-e[4])-aim.a)*.83,.63,0,d)
  }else if(kind==='burst'){
  const d=Math.hypot(e[3]-me.x,e[5]-me.z)
  view.fx.burst(e)
@@ -273,31 +277,36 @@ function events(ev){
  }else if(kind==='blind'&&local){
  fx.retina.trigger(e[2],e[3],e[4]);deafen(e[2],e[4]-e[3])
  }else if(kind==='shot'){
- if(local)view.kick=1
+ if(local){view.kick=1;view.blocked=!!e[3]}
  blast(q,local?0:dist(me,p),local?0:angle(me,p)-aim.a)
  if(local){fx.flash=.13;aim.b=clamp(aim.b+guns[q].kick*(fx.ads?.62:1),-1,1)}
  }else if(kind==='impact'){
- if(Math.hypot(e[2]-me.x,e[4]-me.z)<28)view.impact(e)
+ const d=Math.hypot(e[2]-me.x,e[4]-me.z)
+ if(d<28){view.impact(e);impactSound(e,d,Math.atan2(e[2]-me.x,me.z-e[4])-aim.a)}
  }else if(kind==='slash'&&(local||dist(me,p)<6)){
- tone(0,2100,q?.32:.19,.38);if(e[3])tone(92,35,.25,.4,.04)
+ const d=local?0:dist(me,p),pan=local?.12:Math.sin(angle(me,p)-aim.a)
+ play('swing',.47,pan,q?1.23:1.65,0,d);play('blade2',.19,pan,1.51,.015,d)
+ if(e[3])play('hit',.66,pan,.91,.04,d)
  }else if(kind==='bought'&&local){
- tone(866,1200,.13,.19)
+ play('mag',.25,0,1.44)
  if(!game&&screen==='shop')buyMenu()
- }else if(kind==='go'){message('ROUND '+state.round+'   /   '+teams[me.team].toUpperCase());tone(350,900,.28,.38)
+ }else if(kind==='go'){message('ROUND '+state.round+'   /   '+teams[me.team].toUpperCase());play('rack',.28)
  }else if(kind==='hit'){
- if(local){fx.hit=.17;fx.kill=e[4];fx.shield=e[5];tone(e[3]?1050:794,290,.13,.41)}
- if(q===myId){fx.hurt=.56;fx.from=angle(me,p);tone(100,46,.22,.65)}
+ if(local){fx.hit=.17;fx.kill=e[4];fx.shield=e[5];play(e[5]?'metal':'hit',.47,0,e[3]?1.34:1.1)}
+ if(q===myId){fx.hurt=.56;fx.from=angle(me,p);play('hit',.72,Math.sin(fx.from-aim.a),.71)}
  }else if(kind==='kill'){
  let name=state.players[q].name
  fx.feed.push({msg:(p?.name||'Zone')+'   ×   '+name,col:local||q===myId?'#ff9157':'#fff',end:state.time+4.2})
- if(local&&q!==myId){message('ELIMINATED   '+name.toUpperCase());tone(550,930,.25,.54)}
- }else if(local&&kind==='reload'){tone(0,1400,.2,.45);tone(0,3900,.22,.5,.6)}
- else if(local&&kind==='item'){message(q?'HEALTH RESTORED':'ARMOR RESTORED');tone(450,860,.28,.44)}
+ if(local&&q!==myId){message('ELIMINATED   '+name.toUpperCase());play('lever',.27,0,1.18)}
+ }else if(!local&&kind==='reload'&&dist(me,p)<12){
+ play('eject',.35,Math.sin(angle(me,p)-aim.a),1.06,0,dist(me,p))
+ }
+ else if(local&&kind==='item'){message(q?'HEALTH RESTORED':'ARMOR RESTORED');play('mag',.27,0,1.3)}
  else if(local&&kind==='spawn'){aim.a=me.a;aim.b=0;clearInput()}
  }}
 function end(){
  if(!playing)return
- playing=false;finished=true;unlock();mobile.hidden=true
+ ambience(false);playing=false;finished=true;unlock();mobile.hidden=true
  let won=state.winner===(mode===2?me.team:myId)
  opt.games++;opt.kills+=me.k;opt.damage+=Math.round(me.damage);opt.best=Math.max(opt.best,me.k);if(won)opt.wins++;save()
  let order=state.players.slice().sort((a,b)=>b.k-a.k||b.damage-a.damage)
@@ -305,7 +314,7 @@ function end(){
  let msg=won?'Victory':mode?'Time out':me.hp<=0?'Eliminated':'Match over'
  if(mode&&!won&&order[0].k>=10)msg='Match over'
  if(mode===2&&!won)msg=state.winner<0?'Draw':'Defeat'
- tone(won?530:180,won?920:60,.65,.48)
+ play('rack',.33,0,won?1.19:.83)
  modal('results',msg,'<div class="section">'+modes[mode]+'  /  '+maps[state.map].name+'</div>'+(mode===2?row('Azure  /  Ember',state.scores.join('   –   ')):row('Placement','#'+rank+' / '+state.players.length))+row('Eliminations',me.k)+row('Damage dealt',Math.round(me.damage))+row('Time',Math.floor(state.time)+' s')+(state.winner>=0?row('Winner',mode===2?teams[state.winner]:state.players[state.winner].name):'')+(!room?btn('again','Play again','primary'):'')+btn('leave','Return to lobby',room?'primary':'outline'))
 }
 function loop(now){
@@ -368,8 +377,8 @@ function loop(now){
  for(const q of state.players){
  const step=Math.floor((q.stride||0)/Math.PI),previous=fx.steps[q.id];fx.steps[q.id]=step
  if(previous==null||step<=previous||!q.ground||!q.moving||q.hp<=0)continue
- if(q===me)footfall(q,step)
- else if(dist(q,me)<14)footfall(q,step,dist(q,me),Math.sin(angle(me,q)-aim.a)*.88)
+ if(q===me)footfall(q,step,0,0,state.map)
+ else if(dist(q,me)<14)footfall(q,step,dist(q,me),Math.sin(angle(me,q)-aim.a)*.88,state.map)
  }
  let watch=me.hp<=0?state.players.find(q=>q.hp>0&&((room&&!mode)||(mode===2&&me.team===q.team))):null
  fx.watch=!!watch
