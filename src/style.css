@@ -160,3 +160,7 @@ input[type=range]{max-width:44%;accent-color:var(--hot)}input[type=checkbox]{acc
 }
 @media(max-width:400px){#mobile .belt button{width:49px;font-size:12px}#mode>span:last-child{display:none}}
 @media(max-height:350px){#mobile{--base:calc(var(--safe) + 41px)}#mobile [data-key=inspect]{bottom:calc(var(--base) + 91px)}#mobile .belt button,#mobile .nades button{height:36px}}
+/* Leave the support hand visible on wide touch screens. */
+@media(min-width:760px) and (orientation:landscape){
+ #mobile .nades,#mobile .belt{left:max(calc(var(--l) + 289px),37.5%)}
+}

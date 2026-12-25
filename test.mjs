@@ -457,7 +457,7 @@ test('streaks are short, fade away and reuse a bounded effects pool',()=>{
  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous}
 })
 
-import {barrels,outlet,hipRight,hipYaw,hipPitch,hipHeight} from './src/muzzle.js'
+import {barrels,outlet,hipRight,hipYaw,hipPitch,hipHeight,hipRoll} from './src/muzzle.js'
 import {weapon} from './src/scene.js'
 import {clips} from './src/samples.js'
 import {readFileSync} from 'node:fs'
@@ -473,7 +473,7 @@ test('each firearm launches at its rendered resting muzzle, below the sight line
  for(const ads of [false,true]){
  g.time=5;g.bullets.length=0
  Object.assign(p,{a:0,b:0,x:0,z:49,gun:k,duck:0,heat:0})
- model.rotation.set(ads?0:hipPitch,ads?0:hipYaw,ads?0:-.025)
+ model.rotation.set(ads?0:hipPitch,ads?0:hipYaw,ads?0:hipRoll)
  model.position.set(ads?0:hipRight,ads?-spec.sight:-hipHeight(k),ads?k>=6?-.5:-.392:-spec.depth)
  const m=model.rig.muzzle.getWorldPosition(new Point3())
  const source=outlet(k,ads)
@@ -523,4 +523,46 @@ test('the 96 kbps field bank has ordered, disjoint clips and covers all gun slot
  for(let i=0;i<8;i++)for(const variant of ['a','b'])assert(clips['shot'+i+variant])
  const seconds=readFileSync(new URL('./assets/field.mp3',import.meta.url)).length/12000
  assert(seconds>end&&seconds<end+.5)
+})
+
+import {loft} from './src/craft.js'
+test('curved panels preserve smooth normals and a narrow UV interval across the fabric seam',()=>{
+ const parent=new Scene(),steps=12,stride=steps+1
+ const g=loft(parent,undefined,[[0,0,0,.02],[0,0,-.01,.018],[0,.01,-.08,.015]],[1,0,0],steps,.85,false).geometry
+ const {position,normal,uv}=g.attributes
+ for(let i=0;i<position.count;i+=stride){
+ for(const attr of [position,normal]){
+ const a=new Point3().fromBufferAttribute(attr,i),b=new Point3().fromBufferAttribute(attr,i+steps)
+ assert(a.distanceTo(b)<1e-6)
+ }
+ assert.equal(uv.getX(i),0)
+ assert.equal(uv.getX(i+steps),1)
+ }
+ assert(uv.getY(stride)<.2)
+ for(let i=0;i<g.index.count;i+=3){
+ const u=[0,1,2].map(k=>uv.getX(g.index.getX(i+k)))
+ assert(Math.max(...u)-Math.min(...u)<=1/steps+1e-6)
+ }
+})
+test('all nine held weapons have finite grip geometry and bounded contact shading in both renderers',()=>{
+ const old=globalThis.document
+ globalThis.document={createElement:()=>createCanvas(1,1)}
+ try{
+ for(const soft of [true,false])for(const {id} of weaponList){
+ const g=weapon(id,soft)
+ let shadowed=false
+ g.traverse(o=>{
+ if(!o.isMesh)return
+ const a=o.geometry.attributes
+ for(const attr of [a.position,a.normal,a.uv])assert(attr.array.every(Number.isFinite))
+ if(!o.material.isMeshStandardMaterial)return
+ const samples=soft?o.userData.contact:a.color.array
+ assert.equal(samples.length,soft?a.position.count/3:a.position.count*3)
+ assert(samples.every(v=>v>=.32&&v<=1))
+ if(samples.some(v=>v<.8))shadowed=true
+ })
+ assert(shadowed)
+ assert.equal(!!g.rig.muzzle,id!==8)
+ }
+ }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old}
 })

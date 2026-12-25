@@ -8,7 +8,7 @@ write('dist/index.html',tpl.replace('/*css*/',()=>css).replace('<!--code-->','<s
 write('dist/game.js',code)
 const data=file=>'data:'+(file.endsWith('webp')?'image/webp':file.endsWith('mp3')?'audio/mpeg':'font/woff2')+';base64,'+read('assets/'+file).toString('base64')
 let html=tpl.replace('/*css*/',()=>css).replace('<!--code-->',()=>'<script>'+code.replaceAll('</script','<\\/script')+'</script>')
-for(let f of ['atelier.webp','field.mp3','fieldkit.webp','terrain.webp','facades.webp','ice.webp','sun.webp','port.webp','burst.webp','operator.webp','sky.webp','cover.webp','anton.woff2','barlow-condensed.woff2','barlow.woff2'])html=html.replaceAll(f,()=>data(f))
+for(let f of ['court.webp','quay.webp','horizons.webp','atelier.webp','field.mp3','fieldkit.webp','terrain.webp','facades.webp','ice.webp','sun.webp','port.webp','burst.webp','operator.webp','sky.webp','cover.webp','anton.woff2','barlow-condensed.woff2','barlow.woff2'])html=html.replaceAll(f,()=>data(f))
 const license=['three','peerjs','@fontsource/anton','@fontsource/barlow','@fontsource/barlow-condensed','webrtc-adapter','sdp','eventemitter3','peerjs-js-binarypack','@msgpack/msgpack'].map(p=>{for(let f of ['LICENSE','LICENSE.md','LICENSE.txt'])try{return p+'\n'+read('node_modules/'+p+'/'+f,'utf8')}catch{} return p}).join('\n\n')+'\n\n'+read('AUDIO.md','utf8')
 write('dist/licenses.txt',license)
 const out=process.env.OUTPUT_DIR || 'output'

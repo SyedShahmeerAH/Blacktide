@@ -1,10 +1,26 @@
 // Software rasterizer for browsers without WebGL 2. Reuses the scene graph,
 // drawing near-clipped triangles with a reciprocal-depth buffer and perspective UVs.
-import {Matrix4,Color,Vector3,Frustum} from 'three'
-import {blocks} from './sim.js'
+import {Matrix4,Color,Vector3,Frustum,Box3} from 'three'
+import {arena} from './sim.js'
 const tmp=new Color(),normal=new Vector3(),matrix=new Matrix4(),clip=new Frustum()
 const texCache=new WeakMap(),palette=new WeakMap(),staticPlanes=new WeakMap()
 const inv=new Matrix4(),localEye=new Vector3()
+const localClip=new Frustum(),projection=new Matrix4(),handBounds=new WeakMap()
+// Cull complete sections of the forearm and stock that are below or
+// behind the view. These meshes move as rigid pieces during an inspection.
+function sections(g){
+ let list=handBounds.get(g)
+ if(list)return list
+ list=[]
+ const p=g.attributes.position,q=new Vector3()
+ for(let i=0;i<p.count;i+=96){
+ const b=new Box3(),last=Math.min(p.count,i+96)
+ for(let j=i;j<last;j++)b.expandByPoint(q.fromBufferAttribute(p,j))
+ list.push(b)
+ }
+ handBounds.set(g,list)
+ return list
+}
 // A static triangle can be rejected by testing the eye against its plane
 // before projecting vertices or reading UVs. Cache area for subpixel LOD.
 function planes(g){
@@ -36,8 +52,8 @@ function pixels(map,floor=false){
  if(!map?.image?.width)return null
  const prior=texCache.get(map)
  if(prior&&prior.version===map.version)return prior
- let src=map.image,shade=null
- if(floor||map.userData.tile){
+ let src=map.image
+ if(map.userData.tile){
  // Pre-mirror once. The hot path only needs a bit mask for repeating UVs.
  const o=document.createElement('canvas');o.width=o.height=1024
  const g=o.getContext('2d',{willReadFrequently:true})
@@ -46,34 +62,18 @@ function pixels(map,floor=false){
  }
  src=o
  }
- if(floor){
- const o=document.createElement('canvas');o.width=o.height=1024
- const g=o.getContext('2d',{willReadFrequently:true})
- g.fillStyle='#fff';g.fillRect(0,0,1024,1024)
- g.setTransform(1024/107,0,0,1024/107,512,512)
- g.shadowColor='#000b';g.shadowBlur=8
- for(let b of blocks){g.fillStyle='#171717';g.fillRect(b.x1,b.z1,b.w,b.d)}
- g.shadowBlur=0;g.fillStyle='#13131358'
- for(let b of blocks){
- let a=b.h*.77,d=b.h*.57
- g.beginPath();g.moveTo(b.x1,b.z1);g.lineTo(b.x1+a,b.z1-d);g.lineTo(b.x2+a,b.z1-d);g.lineTo(b.x2+a,b.z2-d);g.lineTo(b.x2,b.z2);g.lineTo(b.x1,b.z2);g.fill()
- }
- const rgba=g.getImageData(0,0,1024,1024).data
- shade=new Uint8Array(1024*1024)
- for(let j=0;j<shade.length;j++)shade[j]=rgba[j*4]
- }
  let w=src.width,h=src.height
  if(!src.getContext){
  let o=document.createElement('canvas');o.width=w;o.height=h
  o.getContext('2d').drawImage(src,0,0);src=o
  }
  let data=map.userData.tile?null:new Uint32Array(src.getContext('2d').getImageData(0,0,w,h).data.buffer)
- let tx={w,h,data,shade,version:map.version,tile:map.userData.tile===true}
+ let tx={w,h,data,horizon:map.userData.horizon,version:map.version,tile:map.userData.tile===true}
  if(floor||tx.tile){
- const mip=document.createElement('canvas');mip.width=mip.height=256
+ const mip=document.createElement('canvas');const side=floor?768:256;mip.width=mip.height=side
  const context=mip.getContext('2d',{willReadFrequently:true})
- context.imageSmoothingQuality='high';context.drawImage(src,0,0,256,256)
- tx.small=new Uint32Array(context.getImageData(0,0,256,256).data.buffer)
+ context.imageSmoothingQuality='high';context.drawImage(src,0,0,side,side)
+ tx.small=new Uint32Array(context.getImageData(0,0,side,side).data.buffer)
  };texCache.set(map,tx);return tx
 }
 const vertex=()=>({x:0,y:0,z:0,u:0,v:0})
@@ -110,7 +110,7 @@ export class SoftRenderer{
  let {w,h,f,buf}=this
  let u0=(.5+(-cam.rotation.y+.4)/(Math.PI*2))*t.w
  for(let y=0;y<h;y++){
- let v=Math.floor((.80-Math.atan((h*.5-y)/f+Math.tan(cam.rotation.x))*.5)*t.h)
+ let v=Math.floor(((t.horizon||.8)-Math.atan((h*.5-y)/f+Math.tan(cam.rotation.x))*.5)*t.h)
  let row=Math.max(0,Math.min(v,t.h-1))*t.w
  let step=t.w/(f*6.28),u=((u0-step*w*.5)%t.w+t.w)%t.w
  for(let i=y*w;i<(y+1)*w;i++,u+=step){
@@ -136,7 +136,14 @@ export class SoftRenderer{
  const e=matrix.multiplyMatrices(cam.matrixWorldInverse,o.matrixWorld).elements
  if(o.userData.bill){this.billboard(e,tx,uv,o.scale,m.opacity);return}
  let count=idx?idx.length:(g.drawRange.count===Infinity?p.length/3:g.drawRange.count),near=cam.near,xf=this.w*.51/this.f,yf=this.h*.51/this.f
- const batches=o.userData.batches,fixed=o.userData.light
+ const local=this.gun&&o.userData.contact&&count>=192
+ const bounds=local?localClip.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,matrix)):clip
+ const batches=local?sections(g):o.userData.batches,fixed=o.userData.light
+ const cool=arena===0&&!m.isMeshBasicMaterial
+ const tintR=cool?(this.gun?.94:.69):1,tintG=cool?(this.gun?1:.8):1,tintB=cool?(this.gun?1.14:.96):1
+ const gunLight=1.1*(this.gunLight||1)
+ const contact=o.userData.contact
+
  const pruned=this.fast&&!idx&&m.side===0&&!this.smoke&&(fixed||this.gun)
  const plane=pruned?planes(g):null
  if(plane)localEye.setFromMatrixPosition(inv.fromArray(e).invert())
@@ -149,7 +156,7 @@ export class SoftRenderer{
  }
  let a=va0,b=vb0,d=vd0
  for(let i=0;i<count;i+=3){
- if(batches&&i%96===0&&!clip.intersectsBox(batches[i/96])){i+=93;continue}
+ if(batches&&i%96===0&&!bounds.intersectsBox(batches[i/96])){i+=93;continue}
  let j=idx?idx[i]:i
  if(plane){
  const h=i/3*5
@@ -171,7 +178,7 @@ export class SoftRenderer{
  light=.76+.46*Math.max(0,-.54*normal.x+.70*normal.y+.4*normal.z)+normal.y*.081
  }
  if(this.gun){
- light*=1.07
+ light*=gunLight*(contact?contact[i/3]:1)
  if(!m.isMeshBasicMaterial&&m.metalness>.1){
  const nd=.48*normal.x+.57*normal.y+.66*normal.z
  const a=Math.max(0,nd),b=Math.max(0,-.84*normal.x+.53*normal.z)
@@ -181,7 +188,11 @@ export class SoftRenderer{
  }
  const k=col?j*3:0
  if(rounds)this.opacity=col[4*j+3]
- else{this.r=shades[k]*light;this.g=shades[k+1]*light;this.b=shades[k+2]*light}
+ else{
+ this.r=shades[k]*light*tintR
+ this.g=shades[k+1]*light*tintG
+ this.b=shades[k+2]*light*tintB
+ }
  this.tex=tx;this.zone=zone
  let fog=this.gun?0:Math.min(.68,Math.max(0,(a.z+b.z+d.z)/3-6)*.007)
  this.fog=fog
@@ -245,7 +256,7 @@ export class SoftRenderer{
  let k=(cy-ay)/det,l=(ay-by)/det,m=(ax-cx)/det,n=(bx-ax)/det
  let dx=(zb-za)*k+(zc-za)*l,du=(ub-ua)*k+(uc-ua)*l,dv=(vb-va)*k+(vc-va)*l
  let dy=(zb-za)*m+(zc-za)*n,eu=(ub-ua)*m+(uc-ua)*n,ev=(vb-va)*m+(vc-va)*n
- let r=this.r*(1-fog),g=this.g*(1-fog),b=this.b*(1-fog),red=fog*181,green=fog*199,blue=fog*209
+ let r=this.r*(1-fog),g=this.g*(1-fog),b=this.b*(1-fog),red=fog*(arena?181:89),green=fog*(arena?199:118),blue=fog*(arena?209:148)
  let solid=0xff000000|Math.min(255,255*r+red)|Math.min(255,255*g+green)<<8|Math.min(255,255*b+blue)<<16
  for(let y=ymin;y<=ymax;y++){
  let x1=Infinity,x2=-Infinity
@@ -263,25 +274,18 @@ export class SoftRenderer{
  }
  const tw=tex.w,th=tex.h
  if(this.floor){
- // Keep geometry shadows at map scale, surface grains at walking scale.
- const shadow=tex.shade,pixels=tex.data
+ // Power-of-two overhead atlas. Choose one mip for level-camera spans.
  if(Math.abs(dx)<1e-9){
- const k=1023.99/q,su=du*k,sv=dv*k
+ const side=q>.115?2048:768,pixels=q>.115?tex.data:tex.small
+ const k=(side-.01)/q,su=du*k,sv=dv*k
  let U=u*k,V=v*k
- const data=q>.18?pixels:tex.small,size=q>.18?10:8,mask=(1<<size)-1,step=q>.18?11:2.75
  for(;i<=stop;i++,U+=su,V+=sv)if(q>z[i]){
- z[i]=q
- const L=shadow[((V|0)<<10)|(U|0)]
- const fg=data[(((V*step)&mask)<<size)|((U*step)&mask)]
- buf[i]=L===255?fg:0xff000000|((((fg&0xff00ff)*L)>>>8)&0xff00ff)|((((fg&0xff00)*L)>>>8)&0xff00)
+ z[i]=q;buf[i]=pixels[(V|0)*side+(U|0)]
  }
- continue
- }
- for(;i<=stop;i++,q+=dx,u+=du,v+=dv)if(q>z[i]){
+ }else for(;i<=stop;i++,q+=dx,u+=du,v+=dv)if(q>z[i]){
  z[i]=q
- const k=1023.99/q,U=u*k,V=v*k,L=shadow[((V|0)<<10)|(U|0)]
- const fg=q>.18?pixels[(((V*11)&1023)<<10)|((U*11)&1023)]:tex.small[(((V*2.75)&255)<<8)|((U*2.75)&255)]
- buf[i]=L===255?fg:0xff000000|((((fg&0xff00ff)*L)>>>8)&0xff00ff)|((((fg&0xff00)*L)>>>8)&0xff00)
+ const side=q>.115?2048:768,k=(side-.01)/q
+ buf[i]=(q>.115?tex.data:tex.small)[((v*k)|0)*side+((u*k)|0)]
  }
  continue
  }

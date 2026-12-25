@@ -68,6 +68,8 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | --- | --- |
 | `src/maps.js` and `src/paint.js` | Collision layouts, spawns, pickups and procedural materials |
 | `src/materials.js` | WebP texture sheets, surface mapping, material detail and loading |
+| `src/district.js` and `src/ground.js` | Facades, street fixtures and ground textures with baked lighting |
+| `src/finish.js` | Grip contact shading, reflection map and weapon lighting presets |
 | `src/handling.js` | Draw and reload animation timing, support hand, magazines and slides |
 | `src/arsenal.js` and `src/shop.js` | Weapon handling, costs, magazine state and purchasing interface |
 | `src/muzzle.js`, `src/flight.js` and `src/spread.js` | Projectile paths, circular dispersion, pellet patterns, cover and hit testing |
@@ -83,6 +85,8 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | `src/flash.js`, `src/sound.js` and `src/samples.js` | Flash recovery, afterimage, muffled audio, impact layers and footsteps |
 | `src/controls.js`, `src/app.js` and `src/hud.js` | Bindings, remapping UI, storage, input and on-screen prompts |
 | `src/software.js` | CPU fallback for systems without WebGL 2 |
+
+Run `npm run previews` after editing the scenery to rebuild the three lobby thumbnails. The first-person model uses the map's sunlight direction and samples cover while moving. The renderer builds contact shadows when preparing each weapon and reuses them across frames. The software renderer uses a lower-detail version of the same models and baked pavement.
 
 The modules use ES imports. Edit them in place and run the build again. The WebGL renderer shares textures, caps active explosion instances at six and batches fragments. In software mode, projected screen size controls character detail and the renderer clips transparent effects against the depth buffer. Adaptive mode can reduce internal resolution to keep movement smooth.
 

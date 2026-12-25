@@ -7,7 +7,7 @@ globalThis.document={createElement:()=>createCanvas(1,1)}
 globalThis.innerWidth=1280;globalThis.innerHeight=720;globalThis.devicePixelRatio=1
 mkdirSync('output',{recursive:true})
 const images={}
-for(let f of ['atelier.webp','fieldkit.webp','terrain.webp','facades.webp','sky.webp','operator.webp','burst.webp']){
+for(let f of ['court.webp','quay.webp','horizons.webp','atelier.webp','fieldkit.webp','terrain.webp','facades.webp','sky.webp','operator.webp','burst.webp']){
  const img=await loadImage('assets/'+f)
  const c=images[f]=createCanvas(img.width,img.height)
  c.getContext('2d').drawImage(img,0,0)
