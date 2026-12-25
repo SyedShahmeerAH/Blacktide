@@ -1,4 +1,5 @@
-import {maps} from './maps.js'
+import {interaction,role} from './sabotage.js'
+import {maps,themeOf} from './maps.js'
 import {pictures,atlas,loadout as kit,store} from './shop.js'
 import {canShop,teams} from './arsenal.js'
 import {setArena} from './sim.js'
@@ -34,10 +35,10 @@ function sync(){
  $('#username').textContent=clean(opt.name)
  $('[data-act=sound]').innerHTML=icon(opt.sound?'sound':'mute')
  $('#modeTitle').textContent=modes[opt.mode]
- $('#meta').textContent=maps[opt.map].name+'   •   '+(opt.mode===2?'6 vs 6':'12 operators')
+ $('#meta').textContent=maps[opt.map].name+'   •   '+(opt.mode>=2?'6 vs 6':'12 operators')
  $('#region').style.setProperty('--city','url('+pictures[opt.map]+')')
  $('#modeIcon').innerHTML=icon(opt.mode?'ffa':'br')
- $('.subline').textContent=opt.mode===2?'First team to three rounds':opt.mode?'First to ten kills':'Last operator standing'
+ $('.subline').textContent=opt.mode===3?'Plant or defuse • First to four':opt.mode>=2?'First team to three rounds':opt.mode?'First to ten kills':'Last operator standing'
 }
 function notify(msg){let t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3600)}
 const btn=(a,text,cls='outline')=>'<button class="'+cls+'" data-act="'+a+'">'+text+'</button>'
@@ -140,7 +141,7 @@ function buyMenu(){
  if(!playing||ending||!canShop(state,me))return message('BUY AT THE START OF EACH ROUND')
  let scroll=screen==='shop'?overlay.firstChild.scrollTop:0
  clearInput();unlock()
- modal('shop','Buy gear',store(state,me)+btn('accept',mode===2?'Ready':'Back to match','primary'))
+ modal('shop','Buy gear',store(state,me)+btn('accept',mode>=2?'Ready':'Back to match','primary'))
  overlay.firstChild.classList.add('armory');overlay.firstChild.scrollTop=scroll
 }
 function exitShop(){
@@ -155,13 +156,14 @@ function gearAction(action){
  if(me.slots[slot]<0)message('NO PRIMARY EQUIPPED')
  else if(slot!==me.slot){keys.ads=keys.fire=clicked=false;taps={};command('slot',slot)}
  }else if(action==='buy')buyMenu()
+ else if(action==='drop')command('drop')
  else if(action==='inspect'){keys.ads=false;command('inspect')}
  else return false
  return true
 }
 const actions={
  maps(){modal('maps','Select map',atlas(opt.map));overlay.firstChild.classList.add('mapPanel')},
- accept(){if(mode===2)command('ready');exitShop()},
+ accept(){if(mode>=2)command('ready');exitShop()},
  home:back,close:back,settings,controls,resetKeys,full:fullscreen,private:privateMenu,host:()=>connect(''),
  join(){let v=$('#roomid').value.trim().toUpperCase();if(/^[A-Z0-9]{6}$/.test(v))connect(v);else notify('Enter a six-character room code.')},
  async copy(){try{await navigator.clipboard.writeText(room.code);notify('Room code copied')}catch{notify('Room code   '+room.code)}},
@@ -174,7 +176,7 @@ const actions={
  name(){modal('name','Callsign','<input type="text" id="callsign" aria-label="Callsign" maxlength="14" value="'+clean(opt.name)+'"><p>Use letters, numbers, hyphens or underscores.</p>'+btn('save','Save','primary'));$('#callsign').select()},
  save(){opt.name=clean($('#callsign').value);sync();hide()},
  loadout(){const pos=screen==='loadout'?overlay.firstChild.scrollTop:0;modal('loadout','Loadout',kit(opt)+btn('close','Confirm','primary'));overlay.firstChild.classList.add('armory');overlay.firstChild.scrollTop=pos},
- modes(){modal('modes','Game mode',modes.map((m,i)=>choose(i,opt.mode,'mode',i?'ffa':'br',m,i===2?'Two teams. Buy gear before each round. First to three round wins.':i?'Race to 10 kills with unlimited respawns. Three-minute time limit.':'One life. Stay in the shrinking zone and be the last operator alive.')).join('')+'<p>Deploy to play against bots or open Private Match to invite friends.</p>')},
+ modes(){modal('modes','Game mode',modes.map((m,i)=>choose(i,opt.mode,'mode',i?'ffa':'br',m,i===3?'Plant at A or B, or defend both sites. Switch sides after three rounds. First to four.':i===2?'Two teams. Buy gear before each round. First to three round wins.':i?'Race to 10 kills with unlimited respawns. Three-minute time limit.':'One life. Stay in the shrinking zone and be the last operator alive.')).join('')+'<p>Deploy to play against bots or open Private Match to invite friends.</p>')},
  deploy(){begin(false)},start(){if(!fill&&!room.members.size)return notify('Wait for another player or enable bot fill.');begin(true)},
  resume,leave,again(){leave();begin(false)},ready(){hide();lock();clearInput()}
 }
@@ -183,9 +185,17 @@ document.addEventListener('click',e=>{
  if(!a){if(e.target===overlay&&screen!=='ready')back();return}
  sound(opt.sound);clickSound()
  if(a.startsWith('order')){command('buy',+a.slice(5));if(game)buyMenu()}
- else if(/^map[0-2]$/.test(a)){opt.map=+a[3];sync();hide()}
- else if(a.startsWith('gun')){opt[+a.slice(-1)>5?'pistol':'gun']=+a.slice(-1);sync();actions.loadout()}
- else if(/^mode\d$/.test(a)){opt.mode=+a[4];sync();hide()}
+ else if(/^map[0-4]$/.test(a)){
+ opt.map=+a[3]
+ if(maps[opt.map].sites)opt.mode=3
+ else if(opt.mode===3)opt.mode=2
+ sync();hide()
+ }
+ else if(a.startsWith('gun')){const id=+a.slice(3);opt[guns[id].slot===1?'pistol':'gun']=id;sync();actions.loadout()}
+ else if(/^mode\d$/.test(a)){opt.mode=+a[4]
+ if(opt.mode===3&&!maps[opt.map].sites)opt.map=3
+ if(opt.mode!==3&&maps[opt.map].sites)opt.map=0
+ sync();hide()}
  else actions[a]?.()
 })
 function launchGrenade(k){
@@ -195,6 +205,7 @@ function launchGrenade(k){
  seq++;kind=k;sendCast=true;keys.ads=false
 }
 function clearInput(){held.clear();taps={};keys={};$('[data-key=crouch]').classList.remove('down');stick={u:0,v:0};clicked=false;score=false;$('#pad i').style.transform=''}
+let justLocked=false
 function lock(){
  if(touch||noLock)return
  function fallback(){noLock=true;notify('Drag to look. Press '+keyHints.names.altFire+' to fire.')}
@@ -202,7 +213,7 @@ function lock(){
 }
 function unlock(){locked=false;if(document.pointerLockElement)document.exitPointerLock()}
 document.addEventListener('pointerlockchange',()=>{
- if(document.pointerLockElement===world)locked=true
+ if(document.pointerLockElement===world){locked=true;justLocked=true}
  else if(locked){locked=false;if(playing&&!paused&&!screen)pause()}
 })
 function pause(){
@@ -238,7 +249,7 @@ function launch(host){
  simX=me.x;simY=me.y;simZ=me.z;lastUI=-100
  view.warmSlots(me.slots)
  last=performance.now();frameTime=last;meterAt=last;frameCount=0;acc=0;lastNet=0;sendTick=0
- if(mode===2){fx.round=state.round;buyMenu()}else if(host)lock();else if(!touch)modal('ready','Match live','<p>Capture your mouse to start aiming.</p>'+btn('ready','Enter match','primary'),null)
+ if(mode>=2){fx.round=state.round;buyMenu()}else if(host)lock();else if(!touch)modal('ready','Match live','<p>Capture your mouse to start aiming.</p>'+btn('ready','Enter match','primary'),null)
  requestAnimationFrame(loop)
 }
 function receive(d,id){
@@ -250,7 +261,7 @@ function receive(d,id){
  if(d.type==='left'){
  let q=game.players[id];q.gone=true;q.hp=0;q.dead=Infinity;inputs[id]={};notify(q.name+' left the match')
  }else if(d.type==='action'&&game)game.action(id,d.act,d.value)
- else if(d.type==='input'&&d.i)inputs[id]=input(d.i)
+ else if(d.type==='input'&&d.i)inputs[id]={...input(d.i),received:game.time}
  else if(d.type==='frame'||d.type==='finish'){
  let prev=me;state=d.s;me=state.players[myId]
  if(prev.hp>0&&me.hp>0&&dist(prev,me)<2){
@@ -290,13 +301,21 @@ function events(ev){
  }else if(kind==='bought'&&local){
  play('mag',.25,0,1.44)
  if(!game&&screen==='shop')buyMenu()
- }else if(kind==='go'){message('ROUND '+state.round+'   /   '+teams[me.team].toUpperCase());play('rack',.28)
+ }else if(kind==='using'){
+ if(local||dist(me,p)<12)play('lever',.47,0,1.36,0,dist(me,p))
+ }else if(kind==='planted'){
+ message('PLANTED AT '+maps[state.map].sites[q].name);play('rack',.46)
+ }else if(kind==='picked'&&p.team===me.team){
+ message(local?'DEVICE RECOVERED':p.name.toUpperCase()+' HAS THE DEVICE')
+ }else if(kind==='dropped'&&p.team===me.team){
+ message('DEVICE DROPPED')
+ }else if(kind==='go'){message('ROUND '+state.round+'   /   '+(state.device?role(state,me):teams[me.team]).toUpperCase());play('rack',.28)
  }else if(kind==='hit'){
  if(local){fx.hit=.17;fx.kill=e[4];fx.shield=e[5];play(e[5]?'metal':'hit',.47,0,e[3]?1.34:1.1)}
  if(q===myId){fx.hurt=.56;fx.from=angle(me,p);play('hit',.72,Math.sin(fx.from-aim.a),.71)}
  }else if(kind==='kill'){
  let name=state.players[q].name
- fx.feed.push({msg:(p?.name||'Zone')+'   ×   '+name,col:local||q===myId?'#ff9157':'#fff',end:state.time+4.2})
+ fx.feed.push({msg:(p?.name||(state.device?'Blast':'Zone'))+'   ×   '+name,col:local||q===myId?'#ff9157':'#fff',end:state.time+4.2})
  if(local&&q!==myId){message('ELIMINATED   '+name.toUpperCase());play('lever',.27,0,1.18)}
  }else if(!local&&kind==='reload'&&dist(me,p)<12){
  play('eject',.35,Math.sin(angle(me,p)-aim.a),1.06,0,dist(me,p))
@@ -307,15 +326,15 @@ function events(ev){
 function end(){
  if(!playing)return
  ambience(false);playing=false;finished=true;unlock();mobile.hidden=true
- let won=state.winner===(mode===2?me.team:myId)
+ let won=state.winner===(mode>=2?me.team:myId)
  opt.games++;opt.kills+=me.k;opt.damage+=Math.round(me.damage);opt.best=Math.max(opt.best,me.k);if(won)opt.wins++;save()
  let order=state.players.slice().sort((a,b)=>b.k-a.k||b.damage-a.damage)
  let rank=mode?order.indexOf(me)+1:won?1:me.rank||1
  let msg=won?'Victory':mode?'Time out':me.hp<=0?'Eliminated':'Match over'
  if(mode&&!won&&order[0].k>=10)msg='Match over'
- if(mode===2&&!won)msg=state.winner<0?'Draw':'Defeat'
+ if(mode>=2&&!won)msg=state.winner<0?'Draw':'Defeat'
  play('rack',.33,0,won?1.19:.83)
- modal('results',msg,'<div class="section">'+modes[mode]+'  /  '+maps[state.map].name+'</div>'+(mode===2?row('Azure  /  Ember',state.scores.join('   –   ')):row('Placement','#'+rank+' / '+state.players.length))+row('Eliminations',me.k)+row('Damage dealt',Math.round(me.damage))+row('Time',Math.floor(state.time)+' s')+(state.winner>=0?row('Winner',mode===2?teams[state.winner]:state.players[state.winner].name):'')+(!room?btn('again','Play again','primary'):'')+btn('leave','Return to lobby',room?'primary':'outline'))
+ modal('results',msg,'<div class="section">'+modes[mode]+'  /  '+maps[state.map].name+'</div>'+(mode>=2?row('Azure  /  Ember',state.scores.join('   –   ')):row('Placement','#'+rank+' / '+state.players.length))+row('Eliminations',me.k)+row('Damage dealt',Math.round(me.damage))+row('Time',Math.floor(state.time)+' s')+(state.winner>=0?row('Winner',mode>=2?teams[state.winner]:state.players[state.winner].name):'')+(!room?btn('again','Play again','primary'):'')+btn('leave','Return to lobby',room?'primary':'outline'))
 }
 function loop(now){
  if(!playing)return
@@ -332,10 +351,10 @@ function loop(now){
  aim.a+=(+!!keys.lookRight-!!keys.lookLeft)*dt*(keys.ads?.7:1.72)
  aim.b=clamp(aim.b+(+!!keys.lookUp-!!keys.lookDown)*dt*.84,-1,1)
  }
- let i={...aim,kind,seq,u:stick.u||(+!!keys.right-!!keys.left),v:stick.v||(+!!keys.forward-!!keys.backward),jump:!!(keys.jump||taps.jump),fire:!!(keys.fire||keys.altFire||clicked),ads:!!(keys.ads||taps.stab),reload:!!(keys.reload||taps.reload)}
+ let i={...aim,kind,seq,use:!!keys.use,u:stick.u||(+!!keys.right-!!keys.left),v:stick.v||(+!!keys.forward-!!keys.backward),jump:!!(keys.jump||taps.jump),fire:!!(keys.fire||keys.altFire||clicked),ads:!!(keys.ads||taps.stab),reload:!!(keys.reload||taps.reload)}
  i.crouch=!!(keys.toggled||(!opt.toggleDuck&&(keys.crouch||keys.duckAlt)))
  i.run=!!(keys.run||stick.run)&&!i.fire&&!i.ads&&!i.crouch
- if(screen){i.u=0;i.v=0;i.jump=i.fire=i.ads=i.reload=false}
+ if(screen){i.u=0;i.v=0;i.jump=i.fire=i.ads=i.reload=i.use=false}
  inputs[myId]=i;fx.fov=opt.fov;fx.ads=i.ads&&me.gun!==8&&!me.reload;fx.score=score;fx.dim=opt.dim;fx.keys=keyHints
  if(game){
  acc+=dt
@@ -362,14 +381,14 @@ function loop(now){
  taps={}
  room.send({type:'input',i});sendCast=false;lastNet=now;clicked=false
  }
- if(me.hp>0&&state.phase==='live'&&state.time>0&&now-frameTime<350)move(me,i,dt)
+ if(me.hp>0&&state.phase==='live'&&!me.using&&state.time>0&&now-frameTime<350)move(me,i,dt)
  }
- if(mode===2&&state.phase==='buy'&&fx.round!==state.round&&!paused){
+ if(mode>=2&&state.phase==='buy'&&fx.round!==state.round&&!paused){
  fx.round=state.round;view.reset();aim.a=me.a;aim.b=0;buyMenu()
  }
  if(screen==='shop'){
  if(!canShop(state,me)){if(me.hp>0)exitShop();else hide()}
- else if(mode===2)$('#timer').textContent=Math.ceil(state.deadline-state.time)+'s'
+ else if(mode>=2)$('#timer').textContent=Math.ceil(state.deadline-state.time)+'s'
  }
  me.a=aim.a;me.b=aim.b
  while(fx.feed.length&&fx.feed[0].end<=state.time)fx.feed.shift()
@@ -377,10 +396,15 @@ function loop(now){
  for(const q of state.players){
  const step=Math.floor((q.stride||0)/Math.PI),previous=fx.steps[q.id];fx.steps[q.id]=step
  if(previous==null||step<=previous||!q.ground||!q.moving||q.hp<=0)continue
- if(q===me)footfall(q,step,0,0,state.map)
- else if(dist(q,me)<14)footfall(q,step,dist(q,me),Math.sin(angle(me,q)-aim.a)*.88,state.map)
+ if(q===me)footfall(q,step,0,0,themeOf(state.map))
+ else if(dist(q,me)<14)footfall(q,step,dist(q,me),Math.sin(angle(me,q)-aim.a)*.88,themeOf(state.map))
  }
- let watch=me.hp<=0?state.players.find(q=>q.hp>0&&((room&&!mode)||(mode===2&&me.team===q.team))):null
+ if(state.device?.state==='planted'&&state.phase==='live'&&state.time>=(fx.pulse??0)){
+ const left=state.deadline-state.time
+ play('lever',.62,0,left<8?2.15:1.8,0,dist(state.device,me))
+ fx.pulse=state.time+clamp(left/21,.16,1)
+ }
+ let watch=me.hp<=0?state.players.find(q=>q.hp>0&&((room&&!mode)||(mode>=2&&me.team===q.team))):null
  fx.watch=!!watch
  if(!watch&&!screen)equipmentSounds(fx,me,state.time,drawLength)
  const drawUI=!view.fast||now-lastUI>=15.6||me.blind>state.time||fx.hit>.154||fx.hurt>.544
@@ -393,6 +417,7 @@ function loop(now){
  meterAt=now;frameCount=0
  }
  }else{fx.rate=0;meterAt=now;frameCount=0}
+ fx.lens=view.ads
  if(drawUI){lastUI=now;hud(state,watch||me,fx,mode,touch)}
  if(state.done||(!room&&!mode&&me.hp<=0))ending=now+1250
  requestAnimationFrame(loop)
@@ -457,10 +482,16 @@ addEventListener('contextmenu',e=>{if(screen==='controls'||playing&&!screen)e.pr
 addEventListener('auxclick',e=>{if(screen==='controls'||playing&&!screen)e.preventDefault()})
 function look(x,y){
  if(!playing||screen)return
- let sens=.0021*opt.sens/100*(keys.ads?(me.gun===5?.25:me.gun===2?.35:.62):1)
+ let sens=.0021*opt.sens/100*(keys.ads?(me.gun===5?.25:me.gun===2?.35:me.gun===11?.46:.62):1)
  aim.a+=x*sens;aim.b=clamp(aim.b-y*sens,-1,1)
 }
-document.addEventListener('mousemove',e=>{if(locked||(!touch&&e.buttons&&e.target===world))look(e.movementX,e.movementY)})
+document.addEventListener('mousemove',e=>{
+ if(locked&&justLocked){
+ justLocked=false
+ if(Math.abs(e.movementX)>innerWidth*.25||Math.abs(e.movementY)>innerHeight*.25)return
+ }
+ if(locked||(!touch&&e.buttons&&e.target===world))look(e.movementX,e.movementY)
+})
 world.oncontextmenu=e=>e.preventDefault()
 world.onmousedown=e=>{
  if(touch||!playing||screen)return
@@ -478,7 +509,13 @@ world.addEventListener('wheel',e=>{
 },{passive:false})
 const grenades=mobile.querySelectorAll('.nades button'),belt=mobile.querySelectorAll('.belt button')
 const fireButton=$('[data-key=fire]'),aimButton=$('[data-key=ads]'),buyButton=$('[data-key=buy]')
+const useButton=$('[data-key=use]'),dropButton=$('[data-key=drop]')
 function refreshBelt(){
+ const task=interaction(state,me)
+ if(!task)keys.use=false
+ useButton.hidden=!task
+ if(task&&useButton.textContent!==task)useButton.textContent=task
+ dropButton.hidden=state.phase!=='live'||state.device?.carrier!==me.id||me.hp<=0||!!task
  const blade=me.gun===8
  for(let j=0;j<3;j++){
  const b=grenades[j],w=belt[j],id=me.slots[j]
@@ -504,6 +541,7 @@ for(let b of mobile.querySelectorAll('button')){
  b.setPointerCapture(e.pointerId)
  if(gearAction(k))return
  if(hotkeys.includes(k))launchGrenade(hotkeys.indexOf(k))
+ else if(k==='use'){keys.use=true;keys.ads=false}
  else if(k==='pause')pause()
  else if(k==='ads'){keys.ads=me.gun===8||!keys.ads;if(me.gun===8)taps.stab=true}
  else if(k==='crouch'){keys.toggled=!keys.toggled;b.classList.toggle('down',!!keys.toggled)}
@@ -512,7 +550,7 @@ for(let b of mobile.querySelectorAll('button')){
  else {keys.fire=clicked=true;finger=e.pointerId;prevX=e.clientX;prevY=e.clientY}
  }
  if(k==='fire')b.onpointermove=world.onpointermove
- b.onpointerup=b.onpointercancel=e=>{if(k==='fire'&&finger===e.pointerId)finger=null;if(k==='ads'&&me?.gun===8)keys.ads=false;if(k==='fire')keys.fire=false;if(k==='reload')keys.reload=false;if(k==='jump')keys.jump=false}
+ b.onpointerup=b.onpointercancel=e=>{if(k==='use')keys.use=false;if(k==='fire'&&finger===e.pointerId)finger=null;if(k==='ads'&&me?.gun===8)keys.ads=false;if(k==='fire')keys.fire=false;if(k==='reload')keys.reload=false;if(k==='jump')keys.jump=false}
 }
 const pad=$('#pad')
 pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);pad.onpointermove(e)}

@@ -1,3 +1,4 @@
+import {isPistol} from './arsenal.js'
 // World-space velocities and distance-based gait are shared by prediction and host.
 export const drop=p=>.601*(p.duck||0)
 export const eye=p=>p.y+1.59-drop(p)
@@ -6,7 +7,7 @@ export function drive(p,i,dt){
  const u=i.u||0,v=i.v||0,s=Math.sin(p.a),c=Math.cos(p.a)
  p.duck=sat((p.duck||0)+dt*(i.crouch?5.65:-5.24))
  const sprint=i.run&&!i.fire&&!i.ads&&!i.crouch&&p.duck<.18
- const speed=(p.gun===8?1.16:p.gun>=6?1.07:p.gun===5?.88:1)*((i.ads?3.5:sprint?8.1:5.35)*(1-p.duck*.59))/Math.max(1,Math.hypot(u,v))
+ const speed=(p.gun===8?1.16:isPistol(p.gun)?1.07:p.gun===5?.88:1)*((i.ads?3.5:sprint?8.1:5.35)*(1-p.duck*.59))/Math.max(1,Math.hypot(u,v))
  const tx=(c*u+s*v)*speed,tz=(s*u-c*v)*speed
  let x=p.vx||0,z=p.vz||0,dx=tx-x,dz=tz-z
  // Opposing input brakes faster than coasting. Limited correction in the air.

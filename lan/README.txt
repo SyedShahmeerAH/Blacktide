@@ -24,11 +24,11 @@ signaling and WebRTC and can fail on networks that block peer connections.
 Controls
 WASD move, Shift sprint, Space jump. Mouse aims, left click fires, right
 click aims through the optic. R reloads. Tab shows the scoreboard. Esc opens
-the menu. Arrow keys and E can aim and fire when pointer capture is disabled.
+the menu. Arrow keys and T can aim and fire when pointer capture is disabled.
 Blue pickups restore armor. Green pickups restore health.
 
 Operator update
-G throws a frag, Q a flashbang and X a smoke grenade. Outside Strike you get two
+G throws a frag, Q a flashbang and X a smoke grenade. In Battle Royale and Free For All you get two
 frags, one flashbang and one smoke. The host handles collisions and damage.
 Turn on Dim flash effect in Settings for a darker screen when blinded.
 Open Operator in the lobby to rotate, zoom and try the ragdoll.
@@ -44,9 +44,17 @@ Crouch previews. Settings includes Reduce camera motion and Dim flash effect.
 
 
 Strike and weapons
-Choose Strike for team buy rounds. You start with $1200, a P-12 and Edge.
+Choose Strike for team buy rounds. You start with $1200, a Walther PPQ and Edge.
 Press B or tap the cash button to shop. Press Ready to skip the countdown
 when everyone is ready. Survive to keep equipment. First team to three wins.
 Use 1, 2 and 3 for primary, pistol and knife. V inspects the current weapon.
 Left click slashes and right click thrusts with Edge. Tap a weapon name on
 mobile, then FIRE or ADS with a gun, or SLASH or STAB with the knife.
+
+Sabotage
+Select Dry Dock or Alcazar. First to four rounds wins, with a side swap
+after three rounds. Attackers have 105 seconds to plant inside A or B.
+Hold E for 3.2 seconds to plant. J drops the device for a teammate.
+Defenders have 40 seconds after the plant. Hold E beside the device
+for 10 seconds to defuse, or 5 seconds with a $400 kit. Stay still.
+On touchscreens, hold the Plant or Defuse button when it appears.

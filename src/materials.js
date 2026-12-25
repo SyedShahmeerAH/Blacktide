@@ -134,16 +134,17 @@ export function projectUV(geo,span){
  }
  }
 }
-export function floorMap(arena,blocks,stone=false){
+export function floorMap(arena,blocks,stone=false,region={}){
  const t=paint(2048,2048,(g,w,h)=>fill(g,['#364354','#bf926b','#c1d2e2'][arena],w,h))
  t.wrapS=t.wrapT=T.ClampToEdgeWrapping;t.anisotropy=4
  const shapes=blocks.slice()
- return finish(t,stone?7:arena?1:4,(g,img,w)=>pavement(g,img,arena,w,shapes,stone))
+ return finish(t,stone?7:arena?1:4,(g,img,w)=>pavement(g,img,arena,w,shapes,stone,region))
 }
 // Keep lane markings and shadow footprints in world space. A second
 // sample holds the close-up grain, so the large map stays at 2048 pixels.
-export function pavementMaterial(id,blocks,soft){
- const material=new T.MeshBasicMaterial({map:floorMap(id,blocks,soft&&id===1)})
+export function pavementMaterial(id,blocks,soft,region={}){
+ const size=(region.half??52)*2+3
+ const material=new T.MeshBasicMaterial({map:floorMap(id,blocks,soft&&id===1,region)})
  if(soft)return material
  const detail=paint(512,512,(g,w,h)=>fill(g,['#595b5e','#bda889','#b6c2cc'][id],w,h))
  finish(detail,[4,7,1][id],(g,img,w,h)=>{
@@ -152,7 +153,7 @@ export function pavementMaterial(id,blocks,soft){
  })
  detail.wrapS=detail.wrapT=T.MirroredRepeatWrapping
  material.addEventListener('dispose',()=>detail.dispose())
- material.customProgramCacheKey=()=>'pavement-'+id
+ material.customProgramCacheKey=()=>'pavement-'+id+'-'+size
  material.onBeforeCompile=shader=>{
  shader.uniforms.surfaceTexture={value:detail}
  const stone=id===1,wet=id===0
@@ -160,14 +161,14 @@ export function pavementMaterial(id,blocks,soft){
  'diffuseColor.rgb *= mix(vec3(1.), grain * vec3(1.83,2.18,2.54), .78);':
  wet?`
  diffuseColor.rgb *= clamp(0.44 + 4.4*grain.g, .61, 1.44);
- vec3 direction = normalize(cameraPosition - vec3((vMapUv.x-.5)*107.,0.,(.5-vMapUv.y)*107.));
+ vec3 direction = normalize(cameraPosition - vec3((vMapUv.x-.5)*${size}.,0.,(.5-vMapUv.y)*${size}.));
  float wetness = smoothstep(.102, .20, grain.g);
  float sky = (1. - max(direction.y,0.));
  diffuseColor.rgb += vec3(.038,.071,.123)*wetness*sky*sky*sky;
  `:'diffuseColor.rgb *= clamp(.49 + .9*grain.g, .63, 1.31);'
  shader.fragmentShader='uniform sampler2D surfaceTexture;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
  #include <map_fragment>
- vec3 grain = texture2D(surfaceTexture, vMapUv * ${stone?'29.':'19.'}).rgb;
+ vec3 grain = texture2D(surfaceTexture, vMapUv * ${Math.round((stone?29:19)*size/107)}.).rgb;
  ${mixSurface}
  `)
  }
@@ -190,6 +191,10 @@ export function panorama(id){
  }
  }
  g.putImageData(L,0,0);g.putImageData(R,w-q,0)
+ const fade=g.createLinearGradient(0,0,0,h*.17)
+ const zenith=['#122c49','#98bad2','#729bb9'][id]
+ fade.addColorStop(0,zenith);fade.addColorStop(.14,zenith);fade.addColorStop(1,zenith+'00')
+ g.fillStyle=fade;g.fillRect(0,0,w,h*.17)
  })
 }
 export function cement(arena){

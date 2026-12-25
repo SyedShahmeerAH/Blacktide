@@ -1,3 +1,4 @@
+import {isPistol} from './arsenal.js'
 import * as T from 'three'
 // Spent shells only leave the ejection port. Live rounds stay on the
 // host's flight path. The four reusable meshes share both geometries.
@@ -33,8 +34,8 @@ export class Casings{
  this.last=p.shot
  const q=this.pool[this.next++%this.pool.length],m=q.mesh
  m.geometry=k===4?this.red:this.brass
- m.scale.set(.84,k>=6?.48:k===1?.61:.79,.84)
- q.start.set(k>=6?.036:.058,k>=6?.04:.032,k>=6?-.08:-.16).applyEuler(gun.rotation).add(gun.position)
+ m.scale.set(.84,isPistol(k)?.48:k===1?.61:.79,.84)
+ q.start.set(isPistol(k)?.036:.058,isPistol(k)?.04:.032,isPistol(k)?-.08:-.16).applyEuler(gun.rotation).add(gun.position)
  q.v.set(1.82+Math.random()*.51,.62+Math.random()*.38,.3+Math.random()*.28)
  q.spin=17+Math.random()*21;q.life=.38
  }

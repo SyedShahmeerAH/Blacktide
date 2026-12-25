@@ -1,3 +1,4 @@
+import {isPistol} from './arsenal.js'
 import {clips} from './samples.js'
 import {guns} from './arsenal.js'
 // Decode one mono bank on first user interaction. No per-shot downloads or
@@ -77,8 +78,10 @@ export function play(name,volume=.35,pan=0,rate=1,wait=0,distance=0,priority=fal
 // Interface clicks and announcements use a short recorded latch.
 export function clickSound(){play('lever',.16,0,1.36*vary(.1))}
 export function blast(k,d,a){
+ const variant=k
+ if(k>=9)k=[1,2,0][k-9]
  const pan=Math.sin(a)*.9
- play('shot'+k+(variants[k]++%2?'b':'a'),[.99,.78,1,.98,1.18,1.2,.85,1.02][k],pan,vary(.044),0,d,!d)
+ play('shot'+k+(variants[k]++%2?'b':'a'),[.99,.78,1,.98,1.18,1.2,.85,1.02][k]*(variant===9?.61:1),pan,vary(.044)*(variant===9?.79:variant===10?.86:variant===11?1.13:1),0,d,!d)
  if(d>12)return
  if(k===4||k===5){
  if(k===4){
@@ -151,6 +154,6 @@ export function equipmentSounds(fx,p,now,drawLength){
  }else{
  if(crossed(re?.224:.285))play(k===4?'lever':'eject',.39,-.15,re?1.06:1.38)
  if(crossed(re?.565:.448))play('mag',.48,-.12,re?1:1.52)
- if(crossed(re?.744:.62))play(k===4?'pump':k>=6?'gun':'rack',.39,.2,re?1.04:1.36)
+ if(crossed(re?.744:.62))play(k===4?'pump':isPistol(k)?'gun':'rack',.39,.2,re?1.04:1.36)
  }
 }

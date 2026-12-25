@@ -4,8 +4,9 @@ export const groups=[
  ['forward','Forward','KeyW'],['backward','Back','KeyS'],['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
  ['run','Sprint','ShiftLeft'],['jump','Jump','Space'],['crouch','Crouch','ControlLeft'],['duckAlt','Crouch alternate','KeyC']]],
  ['Combat',[
- ['fire','Fire / slash','Mouse0'],['altFire','Fire alternate','KeyE'],['ads','Aim / thrust','Mouse2'],['reload','Reload','KeyR'],
+ ['fire','Fire / slash','Mouse0'],['altFire','Fire alternate','KeyT'],['ads','Aim / thrust','Mouse2'],['reload','Reload','KeyR'],
  ['primary','Primary','Digit1'],['sidearm','Pistol','Digit2'],['blade','Knife','Digit3'],['inspect','Inspect','KeyV'],['buy','Buy gear','KeyB'],
+ ['use','Plant / defuse','KeyE'],['drop','Drop device','KeyJ'],
  ['frag','Frag grenade','KeyG'],['flash','Flashbang','KeyQ'],['smoke','Smoke grenade','KeyX']]],
  ['View & match',[
  ['lookLeft','Look left','ArrowLeft'],['lookRight','Look right','ArrowRight'],['lookUp','Look up','ArrowUp'],['lookDown','Look down','ArrowDown'],
@@ -26,6 +27,7 @@ export function mapKey(bindings,action,code){
 }
 export function restore(data){
  const b={...defaults}
+ if(data?.altFire==='KeyE'&&!data.use)data={...data,altFire:'KeyT'}
  if(data)for(const [k] of actions)if(typeof data[k]==='string')mapKey(b,k,data[k])
  return b
 }

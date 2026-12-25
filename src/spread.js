@@ -1,7 +1,7 @@
 // Tangent-space cone radii in game units. Accuracy and recovery are shared by
 // the host and the crosshair. No client can send a hit or choose a pellet path.
 import {guns} from './arsenal.js'
-const bloom=[.016,.022,.012,.014,.012,.018,.017,.025,0]
+const bloom=[.016,.022,.012,.014,.012,.018,.017,.025,0,.018,.02,.013]
 export function radius(p,ads){
  const g=guns[p.gun]
  if(!g.speed)return 0

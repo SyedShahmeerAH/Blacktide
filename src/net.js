@@ -1,3 +1,4 @@
+import {primaryIds} from './arsenal.js'
 import PeerModule from 'peerjs'
 const Peer=typeof PeerModule==='function'?PeerModule:PeerModule.Peer
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>'ABCDEGHJKLMNPQRSTUVWXYZ23456789'[v%31]).join('')
@@ -8,7 +9,7 @@ export class Room{
  this.lanConnect()
  return
  }
- const name='blktd-arsenal-v5-'+this.code
+ const name='blktd-siege-v7-'+this.code
  try{
  this.local=new BroadcastChannel(name)
  this.local.onmessage=({data:m})=>{
@@ -88,7 +89,7 @@ export class Room{
  let name=String(p?.name||'Guest').replace(/[^a-z0-9_-]/gi,'').slice(0,14)||'Guest'
  const used=[this.profile.name,...Array.from(this.members.values(),m=>m.profile.name)].map(s=>s.toLowerCase())
  for(let i=2,base=name;used.includes(name.toLowerCase());i++)name=base.slice(0,11)+'-'+i
- this.members.set(id,{profile:{name,pistol:p?.pistol===7?7:6,gun:[0,1,2,3,4,5].includes(p?.gun)?p.gun:0},send,last:Date.now()})
+ this.members.set(id,{profile:{name,pistol:p?.pistol===7?7:6,gun:primaryIds.includes(p?.gun)?p.gun:0},send,last:Date.now()})
  this.update()
  }
  receive(id,d){

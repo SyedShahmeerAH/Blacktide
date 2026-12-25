@@ -1,9 +1,13 @@
+import {operations,operationLayout} from './operations.js'
 export const maps=[
  {name:'Port Kestrel',area:'Industrial harbor',hint:'Flank through the container stacks.',color:'#ff8749'},
  {name:'Sunfall',area:'Desert citadel',hint:'Fight through tight alleys to the central courtyard.',color:'#f1bb6d'},
- {name:'Frostline',area:'Alpine relay',hint:'Watch the long sightlines between research stations.',color:'#85dafa'}
-]
+ {name:'Frostline',area:'Alpine relay',hint:'Watch the long sightlines between research stations.',color:'#85dafa'},
+ ...operations]
+export const themeOf=id=>maps[id]?.theme??id
+export const halfSize=id=>maps[id]?.half??52
 export function layout(id){
+ if(maps[id]?.sites)return operationLayout(id)
  const blocks=[],spawns=[],items=[]
  function block(x,z,w,d,h,type,paint=0){blocks.push({x,z,w,d,h,type,paint,x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2})}
 for(let k=0;k<4;k++){

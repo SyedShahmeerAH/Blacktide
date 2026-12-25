@@ -2,13 +2,25 @@
 
 [Play in the browser](https://blacktide-ochre-sigma.vercel.app)
 
-Blacktide is an original multiplayer first-person shooter for desktop and touch browsers. Choose **Map** for Port Kestrel, Sunfall or Frostline. Select the mode next to it, then **Deploy** for bots or **Private Match** for a room with up to 12 players. Everyone should use the same build.
+Blacktide is an original multiplayer first-person shooter for desktop and touch browsers. Select a mode and map, then **Deploy** for bots or **Private Match** for a room with up to 12 players. Everyone should use the same build.
 
 | Mode | Win condition | Equipment |
 | --- | --- | --- |
+| Sabotage | Plant or defuse at A or B, first to four rounds | Buy gear and defender kits before each round |
 | Strike | Two teams, first to three round wins | Buy for 18 seconds or press Ready to start when everyone is ready |
 | Battle Royale | Survive the shrinking zone | Set your loadout in the lobby and buy during play |
 | Free For All | Reach 10 kills or lead after three minutes | Set your loadout in the lobby and buy during play |
+
+## Sabotage
+
+Select **Sabotage**, then **Dry Dock** (156 × 156 m) or **Alcazar** (168 × 168 m). Selecting either map also switches the lobby to Sabotage. The other modes use Port Kestrel, Sunfall and Frostline (104 × 104 m). Bot fill brings each side to six players.
+
+Start with $1,800. Buy for up to 18 seconds, or choose **Ready** to begin when both teams are ready. You get one life per round. Teams change sides and reset their equipment and cash after round three.
+
+- **Attack** has 105 seconds to reach a marked circle. The carrier stands still inside A or B and holds **E** for 3.2 seconds. **J** drops the device. A teammate can pick it up by walking over it. The carrier also drops it on death.
+- **Defend** wins by preventing the plant or defusing the device before the 40-second countdown ends. Stand within 2.1 m and hold **E** for 10 seconds, or 5 seconds with a $400 kit. Releasing the key or moving cancels progress.
+- **After planting**, eliminating the attackers leaves the countdown running. Eliminating all defenders wins the round for the attackers. The round winner earns $2,300 per player. Each player on the other team gets $1,650. A successful plant or defuse adds $300 for the player who completes it.
+- **Touch controls** show a contextual Plant or Defuse button in range. Hold it until the bar fills. Tap Drop to pass the device. The north-up radar marks the sites, your squad and the planted device.
 
 ## Strike
 
@@ -18,14 +30,14 @@ A blue diamond marks a teammate. Friendly fire is disabled. Eliminate the other 
 
 ## Weapons and movement
 
-The first-person models are original, lightweight interpretations of the AR-15, Carl Gustaf m/45, SKS, AK-47, Mossberg 500, Tikka T3, Walther PPQ and M1911. They use the existing arcade balance and magazine capacities. Other players carry simpler versions of each model.
+The first-person models are original, lightweight interpretations of the AR-15, Carl Gustaf m/45, SKS, AK-47, Mossberg 500, Tikka T3, Walther PPQ, M1911, MP5SD, FAL and AUG A3. The SKS, Tikka T3 and AUG have dedicated scope views with separate reticles. They use the existing arcade balance and magazine capacities. Other players carry simpler versions of each model.
 
 The reticle selects a point to aim toward. The host sweeps the space occupied by the gun to catch point-blank obstructions, then starts the projectile at the resting muzzle. The local flash and initial streak follow the animated barrel in the separate first-person camera. Aiming through a sight hides your own near tracer and flash. Impacts and other players’ rounds remain visible.
 
 Sound effects use a single preloaded MP3 with 44 clips. After a user gesture the browser decodes the bank once. Gunfire, steps, equipment, surface hits and ambience use recorded samples. The mix applies stereo position and distance filtering. See [audio credits](AUDIO.md) for the full list of recordings and substitutions.
 
 - Press 1 for your primary, 2 for a pistol and 3 for the knife. The mouse wheel cycles equipped slots. V inspects the current weapon. Switching cancels a reload and preserves each magazine. Drawing a firearm plays a short magazine and action check. The knife has a wrist flick. Fire or aim to interrupt the animation. Press R for a full reload.
-- B opens the shop. In Strike, shopping ends when the round goes live. In the other modes the match continues while you shop.
+- B opens the shop. In Strike and Sabotage, shopping ends when the round goes live. In the other modes the match continues while you shop.
 - Left click slashes and right click thrusts. A thrust reaches farther and recovers more slowly. Equipping the knife increases movement speed.
 - Projectiles have travel time, gravity, distance falloff and separate body and head contacts. The host tests every trajectory segment for the earliest collision. The shotgun fires eight pellets. A brief streak follows each visible round. Spent casings tumble away from the weapon. A shot can kick up dust, leave a mark or strike sparks. The crosshair expands with the circular spread of your weapon. Movement, jumping and sustained bursts open up the spread. Aim, crouch or pause between bursts to tighten it. Weapon values are fictional game balance settings.
 - On mobile, tap the cash button to buy or a weapon name to switch. Drag on the right or on FIRE to aim. Tap ADS to toggle sights. Select Edge for SLASH and STAB. The outer edge of the movement stick activates sprint. You can also enable touch controls manually in Settings.
@@ -35,7 +47,7 @@ Sound effects use a single preloaded MP3 with 44 clips. After a user gesture the
 Open Controls from the lobby or pause menu. Select an action, then press a keyboard key or mouse button. Using an assigned button swaps the two actions. Esc cancels the change. Settings and bindings save in this browser when storage is available. Restore defaults returns all controls to their original assignments.
 
 - WASD moves. Shift sprints. Space jumps. Tap Ctrl or C to crouch and again to stand. Choose Hold in Controls for momentary crouch. Some browsers intercept Ctrl + W to close a tab. Tap Ctrl before moving or use C.
-- Aim with the mouse. Left click or E fires. Hold right click to use the sight. R reloads. Arrow keys turn the view without mouse capture.
+- Aim with the mouse. Left click or T fires. Hold E to plant or defuse, and press J to drop the device. Hold right click to use the sight. R reloads. Arrow keys turn the view without mouse capture.
 - G throws a frag. Q throws a flashbang. X throws smoke.
 - Tab shows scores. F toggles fullscreen. Esc opens the menu.
 - On touch screens, use the stick to move and drag to aim. Tap LOW for crouch and ADS for the sight.
@@ -76,7 +88,9 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | `src/roundfx.js` and `src/casings.js` | Streaks, contact marks, dust, sparks, muzzle flash and ejected cases |
 | `src/craft.js` | Curved glove panels, grip geometry and blade facets |
 | `src/pacing.js` | Resolution bounds, frame timing and refresh targets |
-| `src/rounds.js` | Strike teams, buy timer, win conditions and payouts |
+| `src/rounds.js` and `src/sabotage.js` | Team rounds, device ownership, timers, bot goals, wins and payouts |
+| `src/operations.js` and `src/objectiveHud.js` | Objective arenas, site radar and action prompts |
+| `src/armory.js` and `src/optic.js` | Additional first-person models and magnified reticles |
 | `src/motion.js` | Acceleration, braking, gait, crouch, view height, landing and camera motion |
 | `src/body.js` and `src/operator.js` | Moving joints, knee bends, boot planting, body mesh and ragdoll solver |
 | `src/scene.js` and `src/studio.js` | First-person weapon movement and the operator viewer |
@@ -86,11 +100,11 @@ Online rooms use PeerJS signaling, WebRTC game data and a BroadcastChannel fallb
 | `src/controls.js`, `src/app.js` and `src/hud.js` | Bindings, remapping UI, storage, input and on-screen prompts |
 | `src/software.js` | CPU fallback for systems without WebGL 2 |
 
-Run `npm run previews` after editing the scenery to rebuild the three lobby thumbnails. The first-person model uses the map's sunlight direction and samples cover while moving. The renderer builds contact shadows when preparing each weapon and reuses them across frames. The software renderer uses a lower-detail version of the same models and baked pavement.
+Run `npm run previews` after editing the scenery to rebuild the five lobby thumbnails. The first-person model uses the map's sunlight direction and samples cover while moving. The renderer builds contact shadows when preparing each weapon and reuses them across frames. The software renderer uses a lower-detail version of the same models and baked pavement.
 
 The modules use ES imports. Edit them in place and run the build again. The WebGL renderer shares textures, caps active explosion instances at six and batches fragments. In software mode, projected screen size controls character detail and the renderer clips transparent effects against the depth buffer. Adaptive mode can reduce internal resolution to keep movement smooth.
 
-Run `npm run previews` after editing the arenas to render three new map thumbnails. Run `npm run build` again to include them. The optional `npm run bench` measures a fixed CPU-rendered scene without vsync. Frame rates depend on the device, renderer and scene.
+Run `npm run previews` after editing the arenas to render five map thumbnails. Run `npm run build` again to include them. The optional `npm run bench` measures a fixed CPU-rendered scene without vsync. Frame rates depend on the device, renderer and scene.
 
 ## Optional effect generation
 

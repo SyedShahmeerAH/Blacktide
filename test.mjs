@@ -292,7 +292,7 @@ test('Strike validates purchases, ready checks, allies, survival, payouts and fi
  }
  assert(g.done);assert.equal(g.winner,0)
 })
-test('all maps have safe starts, working navigation and synchronized round timers',()=>{
+test('classic maps have safe starts, working navigation and synchronized round timers',()=>{
  const counts=new Set()
  for(let i=0;i<3;i++){
  const g=new Game([humans[0]],2,true,i)
@@ -360,7 +360,7 @@ test('shot cone stays circular around a pitched aim and preserves speed',()=>{
  let seed=7
  const roll=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
  p.a=1.2;p.b=.83
- for(let gun=0;gun<8;gun++){
+ for(const {id:gun} of weaponList.filter(g=>g.slot!==2)){
  p.gun=gun
  const g=weaponList[gun],cone=radius(p,false)
  const x=Math.sin(p.a)*Math.cos(p.b),y=Math.sin(p.b),z=-Math.cos(p.a)*Math.cos(p.b)
@@ -465,7 +465,7 @@ test('each firearm launches at its rendered resting muzzle, below the sight line
  const old=globalThis.document
  globalThis.document={createElement:()=>createCanvas(1,1)}
  try{
- for(let k=0;k<8;k++){
+ for(const {id:k} of weaponList.filter(g=>g.slot!==2)){
  const model=weapon(k,true,false),spec=barrels[k]
  assert.equal(model.rig.muzzle.parent,model)
  const g=new Game(humans,1,false),[p,q]=g.players
@@ -474,7 +474,7 @@ test('each firearm launches at its rendered resting muzzle, below the sight line
  g.time=5;g.bullets.length=0
  Object.assign(p,{a:0,b:0,x:0,z:49,gun:k,duck:0,heat:0})
  model.rotation.set(ads?0:hipPitch,ads?0:hipYaw,ads?0:hipRoll)
- model.position.set(ads?0:hipRight,ads?-spec.sight:-hipHeight(k),ads?k>=6?-.5:-.392:-spec.depth)
+ model.position.set(ads?0:hipRight,ads?-spec.sight:-hipHeight(k),ads?weaponList[k].slot===1?-.5:-.392:-spec.depth)
  const m=model.rig.muzzle.getWorldPosition(new Point3())
  const source=outlet(k,ads)
  assert(Math.abs(m.x-source.right)<.001&&Math.abs(m.y-source.up)<.001&&Math.abs(m.z+source.forward)<.001)
@@ -544,7 +544,7 @@ test('curved panels preserve smooth normals and a narrow UV interval across the 
  assert(Math.max(...u)-Math.min(...u)<=1/steps+1e-6)
  }
 })
-test('all nine held weapons have finite grip geometry and bounded contact shading in both renderers',()=>{
+test('all held weapons have finite grip geometry and bounded contact shading in both renderers',()=>{
  const old=globalThis.document
  globalThis.document={createElement:()=>createCanvas(1,1)}
  try{
@@ -563,6 +563,154 @@ test('all nine held weapons have finite grip geometry and bounded contact shadin
  })
  assert(shadowed)
  assert.equal(!!g.rig.muzzle,id!==8)
+ }
+ }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old}
+})
+
+import {interaction,plantTime,defuseTime,fuseTime} from './src/sabotage.js'
+import {maps,halfSize} from './src/maps.js'
+import {glass} from './src/optic.js'
+function ready(g){
+ for(const p of g.players)if(!p.gone)assert(g.action(p.id,'ready'))
+ g.step(1/60,[])
+ assert.equal(g.phase,'live')
+}
+function ticks(g,n,inputs=[]){
+ for(let i=0;i<n;i++)g.step(1/60,inputs)
+}
+const use=input({use:true})
+const atSite=(p,site)=>Object.assign(p,{x:site.x,z:site.z,vx:0,vz:0,y:0,ground:true})
+test('objective shopping separates weapons from utilities and limits kits to defenders',()=>{
+ for(const id of [9,10,11]){
+ const g=new Game(humans,3,false),[a,b]=g.players
+ assert.equal(g.map,3)
+ a.cash=6000
+ assert(!g.action(0,'buy',16));assert(g.action(1,'buy',16));assert(!g.action(1,'buy',16))
+ assert(g.action(0,'buy',id+4))
+ assert.equal(a.gun,id);assert.equal(a.mag,weaponList[id].mag);assert.equal(a.slot,0)
+ assert.deepEqual(a.stock,[0,0,0]);assert(g.action(0,'buy',11));assert.equal(a.stock[1],1)
+ assert(b.kit)
+ ready(g)
+ assert(!g.action(0,'buy',9))
+ }
+ const strike=new Game(humans,2,false,4)
+ assert.equal(strike.map,0);assert(!strike.action(1,'buy',16))
+})
+test('both sites require an uninterrupted plant by a living, grounded carrier',()=>{
+ for(const id of [3,4])for(const [j,site] of maps[id].sites.entries()){
+ const g=new Game(humans,3,false,id),[a,b]=g.players
+ ready(g)
+ assert.equal(interaction(g,a),null)
+ atSite(a,site);atSite(b,site)
+ assert.equal(interaction(g,b),null)
+ assert.equal(interaction(g,a),'Plant')
+ ticks(g,65,[use,use]);assert.equal(g.device.user,0);assert(!g.action(0,'slot',2))
+ ticks(g,1,[{use:true,u:1}]);assert.equal(g.device.progress,0)
+ ticks(g,2,[use]);ticks(g,1);assert.equal(g.device.user,-1)
+ ticks(g,plantTime*60-1,[use]);assert.equal(g.device.state,'carried')
+ ticks(g,1,[use])
+ assert.equal(g.device.state,'planted');assert.equal(g.device.site,j)
+ assert.equal(g.deadline-g.time,fuseTime)
+ assert.equal(interaction(g,b),'Defuse');assert.equal(interaction(g,a),null)
+ assert.equal(JSON.parse(JSON.stringify(g.snap())).device.site,j)
+ }
+})
+test('manual drop, teammate recovery, death and stale remote use cannot complete a plant',()=>{
+ const g=new Game([...humans,humans[0]],3,false),[a,b,c]=g.players
+ assert(!g.action(0,'drop'));ready(g)
+ const s=maps[g.map].sites[1];atSite(a,s)
+ ticks(g,60,[{...use,received:g.time}]);assert.equal(g.device.progress,0)
+ assert(!g.action(1,'drop'));assert(g.action(0,'drop'))
+ ticks(g,30);assert.equal(g.device.state,'dropped')
+ atSite(b,s);ticks(g,1);assert.equal(g.device.state,'dropped')
+ atSite(c,s);ticks(g,1);assert.equal(g.device.carrier,c.id)
+ ticks(g,24,[{}, {},use]);assert.equal(g.device.user,c.id)
+ a.z+=4;g.hurt(c,200,b);ticks(g,1)
+ assert.equal(g.device.state,'dropped');assert.equal(g.device.user,-1)
+ atSite(a,s);ticks(g,90);assert.equal(g.device.carrier,0)
+})
+test('wiping the attackers after the plant leaves the full or kit-assisted defuse live',()=>{
+ for(const kit of [false,true]){
+ const g=new Game(humans,3,false),[a,b]=g.players
+ if(kit)assert(g.action(1,'buy',16))
+ ready(g)
+ const site=maps[3].sites[0]
+ atSite(a,site);ticks(g,192,[use])
+ g.hurt(a,200,b);ticks(g,1);assert.equal(g.phase,'live')
+ atSite(b,site)
+ ticks(g,80,[{},use]);ticks(g,1);assert.equal(g.device.progress,0)
+ ticks(g,defuseTime*60/(kit?2:1)-1,[{},use]);assert.equal(g.phase,'live')
+ ticks(g,1,[{},use]);assert.equal(g.outcome,'Defused');assert.equal(g.won,1)
+ assert.deepEqual(g.scores,[0,1])
+ }
+})
+test('fuse expiry wins over late defusal, creates an explosion and credits only one round',()=>{
+ const g=new Game(humans,3,false),[a,b]=g.players
+ ready(g);atSite(a,maps[3].sites[1]);ticks(g,192,[use])
+ atSite(b,g.device)
+ g.time=g.deadline-.01;ticks(g,2,[{},use])
+ assert.equal(g.outcome,'Detonated');assert.equal(g.won,0);assert.equal(b.hp,0)
+ assert.equal(g.events.filter(e=>e[0]==='burst').length,1)
+ assert.deepEqual(g.scores,[1,0])
+})
+test('unplanted timeout, side swap, economy reset and first to four',()=>{
+ const g=new Game(humans,3,false,4)
+ for(let n=1;n<=4;n++){
+ assert.equal(g.round,n)
+ assert.equal(g.device.attack,n<=3?0:1)
+ assert.equal(g.device.carrier,g.device.attack)
+ assert(g.players[g.device.attack].z>65)
+ if(n===4)for(const p of g.players){assert.equal(p.cash,1800);assert(!p.kit)}
+ ready(g)
+ if(n<=3){
+ g.time=g.deadline;ticks(g,1);assert.equal(g.outcome,'Time expired')
+ g.time=g.deadline;ticks(g,1)
+ }else{
+ g.hurt(g.players[0],500,g.players[1]);ticks(g,1)
+ assert.equal(g.outcome,'Defenders eliminated')
+ }
+ }
+ assert(g.done);assert.equal(g.winner,1);assert.deepEqual(g.scores,[0,4])
+})
+test('operation spawns, objective clearance, bot routes and projectile travel beyond the old edge',()=>{
+ for(const id of [3,4]){
+ const edge=halfSize(id)
+ assert(edge>=78)
+ for(const [j,s] of maps[id].sites.entries()){
+ const g=new Game(humans,3,false,id),[a,b]=g.players
+ for(const p of spawns)assert(!blocks.some(o=>Math.abs(o.x-p.x)<o.w/2+.38&&Math.abs(o.z-p.z)<o.d/2+.38))
+ for(const o of blocks)assert(Math.hypot(Math.max(0,Math.abs(s.x-o.x)-o.w/2),Math.max(0,Math.abs(s.z-o.z)-o.d/2))>=s.r)
+ ready(g)
+ a.bot=true;g.plan=j
+ for(let k=0;k<60*60&&g.device.state!=='planted';k++)g.step(1/60,[])
+ assert.equal(g.device.site,j,'attacker path '+id+' site '+j)
+ a.hp=0;b.bot=true
+ for(let k=0;k<40*60&&g.phase==='live';k++)g.step(1/60,[])
+ assert.equal(g.outcome,'Defused','defender path '+id+' site '+j)
+ }
+ const g=new Game(humans,3,false,id),[p,q]=g.players
+ ready(g)
+ Object.assign(p,{x:-5,z:edge-5,a:Math.PI/2,b:0})
+ Object.assign(q,{x:5,z:edge-5})
+ g.fire(p,{ads:true})
+ ticks(g,6)
+ assert(q.hp<100)
+ }
+})
+test('legacy key bindings migrate safely, and lens masks keep the center transparent',()=>{
+ const prev={...defaults,altFire:'KeyE'};delete prev.use;delete prev.drop
+ const keys=restore(prev)
+ assert.equal(keys.use,'KeyE');assert.equal(keys.altFire,'KeyT')
+ assert.equal(new Set(Object.values(keys)).size,Object.keys(keys).length)
+ const old=globalThis.document
+ globalThis.document={createElement:()=>createCanvas(1,1)}
+ try{
+ for(const k of [2,5,11]){
+ const c=createCanvas(800,450).getContext('2d')
+ glass(c,800,450,k,1)
+ assert(c.getImageData(4,4,1,1).data[3]>240)
+ assert(c.getImageData(410,235,1,1).data[3]<15)
+ assert(c.getImageData(400,225,1,1).data[0]>200)
  }
  }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old}
 })

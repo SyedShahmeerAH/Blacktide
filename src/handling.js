@@ -1,3 +1,4 @@
+import {isPistol} from './arsenal.js'
 // Cosmetic draw checks run on simulation time, including on remote clients.
 // These functions never touch inventory or delay a shot.
 const smooth=(a,b,t)=>{
@@ -5,11 +6,11 @@ const smooth=(a,b,t)=>{
  return u*u*(3-2*u)
 }
 const pulse=(a,b,c,d,t)=>smooth(a,b,t)-smooth(c,d,t)
-export const drawLength=k=>k===8?.51:k>=6?.59:k===5?.78:.69
+export const drawLength=k=>k===8?.51:isPistol(k)?.59:k===5?.78:.69
 export function handling(k,age,reload=0,reduce=false){
  const re=reload>0,t=re?1-reload:age/drawLength(k)
  if(t<0||t>=1)return null
- const blade=k===8,pistol=k>=6&&!blade,scale=reduce?.42:1
+ const blade=k===8,pistol=isPistol(k)&&!blade,scale=reduce?.42:1
  const rise=re?0:1-smooth(0,.36,t)
  const cant=pulse(.025,.32,.66,1,t)
  const snap=pulse(.42,.5,.5,.64,t)
@@ -28,7 +29,7 @@ export function handling(k,age,reload=0,reduce=false){
 }
 export function animateParts(g,k,pose,kick,cycle){
  const {left,mag,slide}=g.rig
- const sidearm=k>=6,reach=pose?.support||0,pull=pose?.pull||0,rack=pose?.rack||0
+ const sidearm=isPistol(k),reach=pose?.support||0,pull=pose?.pull||0,rack=pose?.rack||0
  if(k===8)return
  mag.position.set(0,-pull,sidearm?pull*.23:-pull*.17)
  slide.position.z=(sidearm?.059:k===4?.092:.073)*Math.max(rack,sidearm?kick:cycle)

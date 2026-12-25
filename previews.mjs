@@ -20,10 +20,10 @@ const c=createCanvas(1,1),ctx=c.getContext('2d')
 c.getContext=k=>k==='2d'?ctx:null
 const v=new View(c)
 v.resize(1);v.reset()
-for(const [id,file] of ['port','sun','ice'].entries()){
- const s=new Game([{name:'Rook',gun:0}],1,false,id).snap()
+for(const [id,file] of ['port','sun','ice','dock','market'].entries()){
+ const s=new Game([{name:'Rook',gun:0}],id>=3?3:1,false,id).snap()
  v.reset();s.time=8
- const [x,y,z,a,b]=[[1.9,3.4,49,-.19,-.15],[.3,.31,48,-.068,-.006],[-.42,2.05,49,.18,-.071]][id]
+ const [x,y,z,a,b]=[[1.9,3.4,49,-.19,-.15],[.3,.31,48,-.068,-.006],[-.42,2.05,49,.18,-.071],[-48,5,-12,.08,-.38],[45,6,-19,.04,-.34]][id]
  const p=s.players[0];Object.assign(p,{x,y,z,a,b,hp:0})
  v.draw(s,p,p,.017,{quality:1,fov:68})
  writeFileSync('assets/'+file+'.webp',c.toBuffer('image/webp',83))

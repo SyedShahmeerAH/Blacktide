@@ -1,3 +1,7 @@
+import {maps,themeOf} from './maps.js'
+import {receiver,magazine} from './armory.js'
+import {isPistol} from './arsenal.js'
+import {magnified} from './optic.js'
 import {fittings} from './district.js'
 import {contactShade,studioMap,illuminate} from './finish.js'
 import {barrels,viewFov,hipYaw,hipPitch,hipRoll,hipRight,hipHeight} from './muzzle.js'
@@ -13,7 +17,7 @@ import {Operator} from './operator.js'
 import {SoftRenderer} from './software.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {blocks,items,clamp,dist,arena,guns,rayBox} from './sim.js'
+import {blocks,items,clamp,dist,arena,limit,guns,rayBox} from './sim.js'
 import * as P from './paint.js'
 const PI=Math.PI,V=T.Vector3,rand=P.rnd
 const cube=new T.BoxGeometry(),cyl=new T.CylinderGeometry(1,1,1,12),ball=new T.SphereGeometry(1,12,8),plane=new T.PlaneGeometry()
@@ -143,17 +147,18 @@ function skyline(g,k,id,hut){
  }
 }
 function environment(scene,soft){
- const ice=arena===2,sand=arena===1
+ const region=maps[arena],theme=themeOf(arena),scale=(limit+1)/53,size=limit*2+3
+ const ice=theme===2,sand=theme===1
  const towerLight=bright(0xfff6da)
  let all=group(scene);const steel=0x333d3f,yellow=0xe8a533,orange=0xbe4821
- const details=fittings(arena,soft,{group,box,beam,side,tube,tex,bright})
+ const details=fittings(theme,soft,{group,box,beam,side,tube,tex,bright})
  const paint=['#a44733','#286174','#57675d','#b17d3d','#567282','#923b2b']
  const cargo=paint.map((c,i)=>blocks.some(b=>b.type==='box'&&(b.paint%6===i||b.h>3&&(b.paint+2)%6===i))?
  [tex(containerMap(P.cargo(c,false,i),false)),tex(containerMap(P.cargo(c,true,i),true))]:null)
- const hut=[0,1].map(k=>tex(elevation(arena,k))),ends=[0,1].map(k=>tex(elevation(arena,k,true)))
- const wood=[0,1,2].map(i=>tex(weather(P.paint(512,512,g=>{g.fillStyle="#78654f";g.fillRect(0,0,512,512)}),i))),concrete=tex(cement(arena))
- const floor=pavementMaterial(arena,blocks,soft)
- let ground=mesh(scene,plane,floor,0,0,0,107,107);ground.rotation.x=-PI/2;ground.receiveShadow=true;ground.userData.floor=true
+ const hut=[0,1].map(k=>tex(elevation(theme,k))),ends=[0,1].map(k=>tex(elevation(theme,k,true)))
+ const wood=[0,1,2].map(i=>tex(weather(P.paint(512,512,g=>{g.fillStyle="#78654f";g.fillRect(0,0,512,512)}),i))),concrete=tex(cement(theme))
+ const floor=pavementMaterial(theme,blocks,soft,region)
+ let ground=mesh(scene,plane,floor,0,0,0,size,size);ground.rotation.x=-PI/2;ground.receiveShadow=true;ground.userData.floor=true
  for(let b of blocks){
  let {x,z,h,paint:k,type}=b,g=group(all,x,0,z),w=Math.max(b.w,b.d),d=Math.min(b.w,b.d)
  if(b.d>b.w)g.rotation.y=PI/2
@@ -201,17 +206,31 @@ function environment(scene,soft){
  box(g,wood[Math.floor(Math.abs(3*x+z+5*k))%3],0,h/2,0,w,h,d)
  for(let s of [-1,1])box(g,0x3a3931,0,h+.012,s*d*.34,w,.026,.08)
  }}
+ for(const [i,site] of (region.sites||[]).entries()){
+ const sign=tex(P.paint(256,256,g=>{
+ g.fillStyle=i?'#59c4d0':'#ffb43b';g.fillRect(0,0,256,256)
+ g.strokeStyle=g.fillStyle='#192332';g.lineWidth=5;g.strokeRect(10,10,236,236)
+ g.font='bold 210px sans-serif';g.textAlign='center';g.fillText(site.name,128,200)
+ for(const x of [19,237])for(const y of [19,237])g.fillRect(x-3,y-3,6,6)
+ }))
+ const x=site.x+(i?11:-11),z=site.z+1
+ for(const dir of [-1,1]){
+ side(all,sign,x+dir*1.514,1.16,z,1.83,1.83,dir*PI/2)
+ side(all,sign,x,1.16,z+dir*3.014,1.83,1.83,dir>0?0:PI)
+ }
+ }
  if(soft)bake(all)
  for(let k=0;k<4;k++){
  if(soft){all=group(scene);all.userData.backdrop=true}
  let g=group(all);g.rotation.y=k*PI/2
- details.street(g,k)
+ g.scale.set(scale,1,scale)
+ if(!region.sites)details.street(g,k)
  for(let x=-51;x<53;x+=4){
  box(g,0x666665,x,.31,-53,3.95,.62,.55)
  for(let i=-1.8;i<2;i+=.8)box(g,yellow,x+i,.48,-52.71,.38,.22,.04)
  }
- if(arena){
- skyline(g,k,arena,hut)
+ if(theme){
+ skyline(g,k,theme,hut)
  if(soft)bake(all)
  continue
  }
@@ -247,9 +266,18 @@ function environment(scene,soft){
  }
  if(!soft)combine(all)
  scene.add(ground)
- const horizon=panorama(arena)
- const sky=mesh(scene,new T.CylinderGeometry(230,230,512,112,1,true),new T.MeshBasicMaterial({map:horizon,side:T.BackSide,fog:false}),0,(horizon.userData.horizon-.5)*512,0)
- scene.userData.sky=horizon;sky.rotation.y=.4
+ const horizon=panorama(theme)
+ // Close the zenith and keep the panorama fixed to the camera. Preserve
+ // the old image horizon and focal length near street level.
+ const dome=new T.SphereGeometry(390,72,32)
+ const uv=dome.attributes.uv,h=horizon.userData.horizon
+ for(let i=0;i<uv.count;i++){
+ const t=uv.getY(i)*2-1
+ uv.setY(i,1-h+t*PI/4+(h-PI/4)*Math.max(0,t)**4)
+ }
+ const sky=mesh(scene,dome,new T.MeshBasicMaterial({map:horizon,side:T.BackSide,fog:false,depthWrite:false}),0,0,0)
+ sky.rotation.y=.4-PI/2;sky.renderOrder=-1
+ scene.userData.sky=horizon;scene.userData.dome=sky
  let sea=mesh(scene,plane,0x3d6873,0,-1.4,0,490,490);sea.rotation.x=-PI/2
 }
 // Cheap world silhouettes share geometry between players. Keep the muzzle
@@ -264,7 +292,7 @@ function carried(k){
  loft(g,mat(0xc1c9ce),[[0,0,-.074,.008,.03],[0,0,-.253,.007,.029],[0,.019,-.317,.001,.002]],[1,0,0],6)
  return combine(g,false)
  }
- const sidearm=k>=6,y=.055,L=barrels[k].length*(sidearm?.84:.78)
+ const sidearm=isPistol(k),y=.055,L=barrels[k].length*(sidearm?.84:.78)
  g.userData.tip=[0,y,-L]
  if(sidearm){
  shape(k===7?0xa2a5a8:iron,y,.018-L/2,.054,.058,L+.036)
@@ -282,7 +310,12 @@ function carried(k){
  if(k===4)pipe(dark,.005,.226,L-.062,.019)
  if(k===0||k===1||k===3)shape(dark,-.068,-.142,k===1?.044:.056,.184,k===1?.054:.085).rotation.x=k===3?.26:-.057
  if(k===3)shape(walnut,.086,-.338,.061,.038,.17)
- if(k===2||k===5){
+ if(k>=9){
+ shape(dark,-.071,k===11?.107:-.156,.054,k===9?.221:.172,k===9?.055:.089)
+ if(k===9)pipe(dark,y,.395,L,.032)
+ if(k===11)shape(0x646452,.018,.083,.083,.112,.314)
+ }
+ if(magnified(k)){
  shape(dark,.117,-.091,.042,.054,.109)
  pipe(dark,.158,-.016,.217,.038)
  pipe(iron,.158,.165,.244,.048)
@@ -314,7 +347,12 @@ export function weapon(k,soft,hands=true){
  geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setAttribute('uv',new T.BufferAttribute(new Float32Array(verts.length*2/3),2));geo.computeVertexNormals()
  return mesh(gun,geo,m,x,y,z)
  }
- const barrel=(m,x,y,z,r,d)=>{let t=tube(gun,m,x,y,z,r,d);t.rotation.x=PI/2;return t}
+ const round=new T.CylinderGeometry(1,1,1,soft?16:36)
+ const barrel=(m,x,y,z,r,d)=>{
+ const t=mesh(gun,r>.011?round:cyl,m,x,y,z,r,d,r)
+ t.rotation.x=PI/2
+ return t
+ }
  const stamp=(x,y,z,w,h,light=false)=>{
  const map=P.paint(256,64,(g,w,h)=>{
  g.fillStyle=light?'#989da0':'#272b2f';g.fillRect(0,0,w,h)
@@ -372,7 +410,7 @@ export function weapon(k,soft,hands=true){
  contactShade(main,soft)
  return main
  }
- if(k>=6){
+ if(isPistol(k)||k===8){
  const blade=k===8,heavy=k===7,len=blade?0:barrels[k].length+.016
  // A bevel along the blade catches the key light independently of the spine.
  if(blade){
@@ -471,17 +509,22 @@ export function weapon(k,soft,hands=true){
  const channel=(z,h=.082)=>{
  for(const s of [-1,1]){
  part(black,s*.018,h-.009,z,.022,.028,.045,.006)
+ for(let n=0;n<4;n++)part(mid,s*.018,h-.003-n*.004,z+.0226,.016,.0011,.0008)
+ barrel(steel,s*.014,h+.0006,z+.023,.0019,.0015)
  part(mid,s*.019,h+.005,z,.019,.003,.041)
  }
  }
  const post=(z,h)=>{
  part(black,0,h*.49,z,.022,h*.92,.035)
  part(mid,0,h-.009,z,.007,.025,.009)
+ part(steel,0,h-.0025,z+.0049,.004,.006,.001)
  for(const s of [-1,1])beam(gun,black,[s*.012,h*.61,z],[s*.021,h+.014,z],.007,.017)
  }
  // Receiver stocks taper toward the wrist. The ribs and seam lines remain
  // separate from the moving magazine and operating handle.
- if(k===0){
+ if(k>=9){
+ receiver(k,{main,slide,kit,soft,part,mesh,box,contour,span,pin,barrel,post,fastener,stamp})
+ }else if(k===0){
  contour(mid,[[.066,.003,.039,.048],[.04,.002,.048,.059],[-.04,.001,.048,.06],[-.265,0,.047,.06],[-.302,0,.043,.051]],.58)
  part(black,0,-.058,-.114,.088,.064,.287,.01)
  part(mid,0,-.073,-.214,.094,.083,.125,.009).rotation.x=-.09
@@ -529,9 +572,9 @@ export function weapon(k,soft,hands=true){
  part(black,-.055,-.022,-.09,.009,.013,.036,.004).rotation.x=.48
  }else if(k===1){
  // Tubular Swedish K with a perforated jacket, notched rear and wire stock.
- span(mid,0,-.082,.347,.048)
- span(black,0,-.101,-.071,.052)
- span(mid,0,-.11,-.099,.045)
+ span(mid,0,-.082,.347,.043)
+ span(black,0,-.101,-.071,.047)
+ span(mid,0,-.11,-.099,.043)
  span(black,0,.323,.365,.054)
  span(mid,0,.357,.661,.043)
  span(black,0,.642,.674,.045)
@@ -549,7 +592,23 @@ export function weapon(k,soft,hands=true){
  part(mid,0,-.069,-.191,.077,.106,.082)
  part(black,-.048,.001,-.148,.003,.016,.204)
  for(const z of [-.22,-.15,-.055])pin(-.034,-.061,z)
- channel(.031,.086);post(-.618,.088)
+ // Rolled seam, locking collar and recessed button fill the rear cap.
+ for(const [r,z] of [[.045,.108],[.04,.11],[.028,.111]]){
+ mesh(gun,new T.TorusGeometry(r,.002,5,soft?22:42),mid,0,0,z)
+ }
+ barrel(black,0,0,.111,.027,.005)
+ barrel(mid,0,0,.114,.023,.003)
+ barrel(black,0,0,.116,.016,.003)
+ fastener(0,0,.118,.007)
+ for(let j=0;j<24;j++){
+ const a=j*PI/12
+ part(black,.043*Math.sin(a),.043*Math.cos(a),.11,.002,.004,.002).rotation.z=-a
+ }
+ for(const s of [-1,1])part(mid,s*.027,.035,-.128,.008,.009,.236)
+ part(mid,0,.048,.014,.045,.022,.061,.005)
+ for(const s of [-1,1])part(mid,s*.031,0,.113,.009,.005,.006)
+ part(black,0,.061,.015,.051,.014,.046,.004)
+ channel(.015,.084);post(-.618,.085)
  }else if(k===3){
  // A rolled top cover, raised gas tube, tangent rear sight and swept wood.
  part(mid,0,-.034,-.132,.094,.106,.377,.006)
@@ -561,9 +620,12 @@ export function weapon(k,soft,hands=true){
  part(mid,-.047,.004,-.084,.006,.009,.167)
  part(black,-.05,-.009,-.16,.005,.008,.216)
  for(let j=0;j<6;j++)part(steel,-.017,.083,-.258-.011*j,.006,.001,.002)
- for(let j=0;j<3;j++)part(black,0,.025+j*.005,.059,.026,.003,.002)
- part(mid,0,.023,.045,.03,.023,.025)
- contour(walnut,[[.042,-.043,.042,.06],[.092,-.056,.035,.053],[.147,-.068,.036,.052],[.248,-.082,.043,.069]])
+ part(mid,0,.023,.055,.031,.029,.024,.007)
+ for(let j=0;j<4;j++)part(black,0,.015+j*.005,.067,.024,.002,.002)
+ for(const sign of [-1,1])fastener(sign*.031,-.012,.058,.004)
+ part(black,0,-.003,.057,.074,.005,.009)
+ part(black,0,-.03,.069,.078,.007,.009)
+ contour(walnut,[[.042,-.043,.042,.06],[.092,-.056,.035,.053],[.147,-.079,.033,.043],[.248,-.109,.038,.059]])
  contour(walnut,[[-.313,-.037,.04,.041],[-.335,-.032,.053,.043],[-.435,-.039,.053,.052],[-.552,-.037,.049,.044],[-.573,-.027,.048,.042]])
  span(mid,.035,.25,.63,.024)
  contour(walnut,[[-.348,.038,.03,.025],[-.368,.038,.042,.032],[-.497,.038,.041,.032],[-.525,.038,.035,.027]])
@@ -580,7 +642,7 @@ export function weapon(k,soft,hands=true){
  }else if(k===4){
  // Pump shotgun, rounded alloy receiver, ventilated rib and bead.
  contour(mid,[[.053,-.019,.042,.056],[.03,-.014,.051,.064],[-.267,-.014,.051,.064],[-.303,-.014,.042,.054]],.58)
- contour(walnut,[[.047,-.026,.044,.058],[.094,-.049,.038,.056],[.165,-.092,.038,.057],[.27,-.125,.049,.079]])
+ contour(walnut,[[.047,-.026,.044,.058],[.094,-.062,.036,.048],[.165,-.099,.036,.049],[.27,-.14,.044,.07]])
  span(black,0,.273,L,.028);span(mid,-.06,.26,.864,.026)
  span(black,-.06,.837,.89,.031)
  part(mid,0,.046,-.64,.027,.008,.696)
@@ -589,6 +651,12 @@ export function weapon(k,soft,hands=true){
  oval(gun,orange,0,.058,-.959,.007,.008,.007)
  for(let z of [-.17,-.108,-.03])pin(-.052,-.047,z)
  part(black,0,.046,.009,.027,.014,.044,.005)
+ part(orange,0,.045,.032,.008,.004,.002)
+ for(const sign of [-1,1]){
+ part(black,.026*sign,.042,-.12,.002,.002,.272)
+ fastener(.025*sign,-.002,.054,.003)
+ }
+ for(let j=0;j<32;j++)part(black,0,.049,-.045-j*.007,.029,.001,.002)
  for(let i=0;i<6;i++)part(mid,0,.053,.025-i*.006,.028,.004,.003)
  gun=slide
  contour(walnut,[[-.339,-.058,.042,.043],[-.361,-.053,.056,.053],[-.581,-.053,.055,.054],[-.604,-.051,.043,.045]],.85)
@@ -635,8 +703,8 @@ export function weapon(k,soft,hands=true){
  if(k===1)part(steel,-.05,0,-.16,.006,.013,.067)
  gun=main
  }
- if(k!==4)stamp(k===1?-.034:k===0?-.046:k===3?-.048:-.055,-.053,k===1?-.082:-.112,.085,.018)
- if(k===0||k===2||k===5){
+ if(k<6&&k!==4)stamp(k===1?-.034:k===0?-.046:k===3?-.048:-.055,-.053,k===1?-.082:-.112,.085,.018)
+ if(k===0||magnified(k)){
  if(k!==0)part(mid,0,.075,-.127,.072,.029,.171)
  part(black,0,.096,-.126,.098,.033,.115,.008)
  part(mid,0,.119,-.135,.093,.023,.08,.009)
@@ -661,7 +729,7 @@ export function weapon(k,soft,hands=true){
  for(let sign of [-1,1])part(steel,sign*.02,.118,-.09,.009,.002,.002)
  // Continuous housing with chamfered ends. Removing internal ring
  // faces matters most for the software renderer and scoped rifles.
- const long=k===2||k===5,optic=long?.053:.049
+ const long=magnified(k),optic=long?.053:.049
  const r1=optic-.007,r2=optic+.008,z1=-.189,z2=long?.002:-.123
  if(long){
  for(const z of [-.048,-.178]){
@@ -727,7 +795,8 @@ export function weapon(k,soft,hands=true){
  // The AK and AR curve in different profiles. The SKS has a shallow
  // fixed box and the pump gun has a tubular magazine under its barrel.
  gun=mag
- if(k===0||k===3){
+ if(k>=9)magazine(k,mag,kit,part)
+ else if(k===0||k===3){
  const ak=k===3
  const curve=ak?[[0,-.052,-.218],[0,-.135,-.228],[0,-.196,-.249],[0,-.259,-.288],[0,-.305,-.337]]:[[0,-.062,-.213],[0,-.141,-.207],[0,-.199,-.21],[0,-.255,-.22],[0,-.298,-.232]]
  loft(gun,ak?black:mid,curve.map(v=>[...v,.036,.056]),[1,0,0],12,.32)
@@ -812,7 +881,17 @@ export class View{
  combine(simple,false)
  return [g.children[0],simple.children[0]]
  })
- this.items=items.map((q,i)=>{
+ this.device=group(s)
+ const bag=this.device
+ box(bag,0x293336,0,.128,0,.59,.245,.42)
+ for(const x of [-.21,.21])box(bag,0x9a7441,x,.136,0,.059,.262,.436)
+ for(const z of [-.217,.217])box(bag,0x171c1b,0,.18,z,.61,.03,.014)
+ for(const x of [-.078,.078])box(bag,0x191e1c,x,.28,0,.02,.08,.03)
+ box(bag,0x191e1c,0,.326,0,.184,.021,.034)
+ combine(bag,false)
+ this.beacon=box(bag,bright(0xff3216),0,.262,.129,.109,.031,.048)
+ this.items=Array.from({length:20},(_,i)=>{
+ const q=items[i]||{x:0,z:0,t:(i%5)%2}
  const g=group(s,q.x,.19,q.z)
  g.rotation.y=(i*2.13)%PI
  for(const part of cases[q.t])g.add(new T.Mesh(part.geometry,part.material))
@@ -827,8 +906,8 @@ export class View{
  this.exposure=this.coverTarget=1;this.nextLight=0
  this.vm.add(this.fill,key,rim)
  if(!r.isSoft)this.vm.environment=studioMap()
- illuminate(this,arena)
- this.guns=[];this.ads=0;this.kick=0;this.t=0;this.motion=new ViewMotion()
+ illuminate(this,themeOf(arena))
+ this.guns=[];this.lower=0;this.ads=0;this.kick=0;this.t=0;this.motion=new ViewMotion()
  this.flash=new V()
  this.casings=new Casings(this.vm)
  this.rounds=new RoundFX(s,this.vm)
@@ -845,6 +924,10 @@ export class View{
  }
  loadTerrain(){
  if(this.map===arena)return
+ const theme=themeOf(arena),edge=limit*1.5
+ this.sun.position.set(-54,70,40).multiplyScalar(limit/52)
+ Object.assign(this.sun.shadow.camera,{left:-edge,right:edge,top:edge,bottom:-edge,far:limit*4})
+ this.sun.shadow.camera.updateProjectionMatrix()
  if(this.terrain){
  this.terrain.traverse(o=>{
  if(!o.isMesh)return
@@ -858,15 +941,15 @@ export class View{
  this.terrain=group(this.scene)
  environment(this.terrain,this.renderer.isSoft)
  this.scene.userData.sky=this.terrain.userData.sky
- this.scene.fog.color.setHex([0x4f6989,0xd8b28c,0xb4cce4][arena])
- this.scene.fog.density=[.0132,.0105,.011][arena]
- this.hemi.color.setHex([0xa2c2f1,0xffecd8,0xcde6ff][arena])
- this.hemi.groundColor.setHex([0x696679,0xd7a077,0xd3dce3][arena])
- this.hemi.intensity=arena===0?1.39:1.69
- this.sun.color.setHex([0xabbfdf,0xffce91,0xe3f3ff][arena])
- this.sun.intensity=[1.43,2.76,2.03][arena]
+ this.scene.fog.color.setHex([0x4f6989,0xd8b28c,0xb4cce4][theme])
+ this.scene.fog.density=[.0132,.0105,.011][theme]*Math.sqrt(52/limit)
+ this.hemi.color.setHex([0xa2c2f1,0xffecd8,0xcde6ff][theme])
+ this.hemi.groundColor.setHex([0x696679,0xd7a077,0xd3dce3][theme])
+ this.hemi.intensity=theme===0?1.39:1.69
+ this.sun.color.setHex([0xabbfdf,0xffce91,0xe3f3ff][theme])
+ this.sun.intensity=[1.43,2.76,2.03][theme]
  this.map=arena
- if(this.vm)illuminate(this,arena)
+ if(this.vm)illuminate(this,themeOf(arena))
  for(const g of this.terrain.children)if(g.userData.backdrop)g.visible=!this.fast
  this.tune(this.terrain)
  if(this.items)items.forEach((q,j)=>this.items[j].position.set(q.x,.19,q.z))
@@ -908,7 +991,7 @@ export class View{
  this.loadTerrain()
  this.blocked=false;this.casings.reset();this.rounds.reset();this.pace?.reset()
  this.canceledDraw=null;this.motion=new ViewMotion();this.fx.reset()
- this.ads=0;this.kick=0;this.t=0;this.nextLight=0
+ this.lower=0;this.ads=0;this.kick=0;this.t=0;this.nextLight=0
  this.coverTarget=this.exposure=1
  for(const a of this.actors)a.actor.reset()
  }
@@ -918,10 +1001,16 @@ export class View{
  const stamp=performance.now()
  const scale=this.pace.sample(dt,this.cost||0)
  if(this.scale!==scale){this.scale=scale;r.setPixelRatio(scale)}
- this.ring.scale.set(s.radius,1,s.radius);this.ring.visible=s.radius<55||Math.hypot(me.x,me.z)>s.radius-8
+ this.ring.scale.set(s.radius,1,s.radius);this.ring.visible=!s.mode&&(s.radius<55||Math.hypot(me.x,me.z)>s.radius-8)
+ const dvc=s.device
+ this.device.visible=!!dvc&&dvc.state!=='carried'&&s.phase==='live'
+ if(this.device.visible){
+ this.device.position.set(dvc.x,.01,dvc.z)
+ this.beacon.visible=dvc.state==='planted'&&((s.deadline-s.time)**1.35%1)<.44
+ }
  this.items.forEach((g,j)=>{
  const d=(me.x-g.position.x)**2+(me.z-g.position.z)**2
- g.visible=s.mode!==2&&s.loot[j]<=s.time&&(!this.fast||d<1156)
+ g.visible=s.mode<2&&s.loot[j]<=s.time&&(!this.fast||d<1156)
  if(!g.visible)return
  const near=d<(this.fast?100:625)
  g.children[0].visible=g.children[2].visible=near
@@ -933,16 +1022,22 @@ export class View{
  actor.draw(s.players[j],me,s,dt,sh,opt.quality,coverage)
  if(this.fast&&actor.lod===2)sh.visible=false
  }
- this.ads+=((i.ads&&me.gun!==8&&!me.reload?1:0)-this.ads)*(1-Math.exp(-dt*17))
+ this.ads+=((i.ads&&me.gun!==8&&!me.reload&&!me.using?1:0)-this.ads)*(1-Math.exp(-dt*17))
  let ads=this.ads,k=me.gun
  const motion=this.motion
  motion.update(me,dt,t,ads,opt.reduce)
  const {sway,bob,side,landing,air}=motion
  cam.position.set(me.x+(i.viewX||0),eye(me)+motion.y+(i.viewY||0),me.z+(i.viewZ||0))
+ this.terrain.userData.dome.position.copy(cam.position)
  cam.rotation.set(i.b+motion.pitch,-i.a+motion.yaw,motion.roll,'YXZ')
- cam.fov=opt.fov*(1-ads*(k===5?.75:k===2?.62:k>=6?.22:.34))+motion.run*(opt.reduce?0:2.25);cam.updateProjectionMatrix()
+ cam.fov=opt.fov*(1-ads*(k===5?.75:k===2?.62:k===11?.56:isPistol(k)?.22:.34))+motion.run*(opt.reduce?0:2.25);cam.updateProjectionMatrix()
  if(!this.guns[k])this.guns[k]=this.prepareGun(k)
  const gun=this.guns[k]
+ const scoped=magnified(k)
+ // Lens takes over as the camera reaches eye relief. No duplicate world pass.
+ gun.visible=!(scoped&&ads>=.82)
+ this.vcam.fov=viewFov-ads*(scoped?29:k===1?-5:isPistol(k)?15:k===3||k===4||k===10?4:9)
+ this.vcam.updateProjectionMatrix()
  if(this.active!==gun){this.kick=0;if(this.active)this.vm.remove(this.active);this.vm.add(gun);this.active=gun}
  let toss=Math.sin(PI*clamp((s.time-me.throwAt)/.52,0,1))
  const reload=me.reload/(guns[k].reload||1)
@@ -955,19 +1050,21 @@ export class View{
  const restY=k===8?.168:hipHeight(k),sight=profile?.sight||.072
  gun.position.set(((k===8?.215:hipRight)+sway*.025-side*.015-duck*.014)*idle+re*.06-.019*sprint,
  -sight*ads-(restY+Math.sin(t*1.65)*.004)*idle+bob*.017-.095*re+this.kick*.012-.05*sprint+lag,
- -(profile?.depth||.492)*idle-(k>=6?.5:.392)*ads+this.kick*.046+.045*re+.023*sprint+Math.abs(sway)*.017)
+ -(profile?.depth||.492)*idle-(isPistol(k)?.5:.392)*ads+this.kick*.046+.045*re+.023*sprint+Math.abs(sway)*.017)
  gun.rotation.set(hipPitch*idle+this.kick*.046-.35*re+.026*bob-.096*sprint+lag*1.5,
  (k===8?.11:hipYaw)*idle+.22*re+.446*sprint+.052*sway-.018*side*idle,
  hipRoll*idle+.059*sway+.82*re+.277*sprint-.053*side*idle)
  const check=idle*Math.sin(PI*clamp((s.time-me.inspectAt)/1.32,0,1))
  gun.position.y+=.057*check
  gun.position.x-=.095*check
- gun.position.z-=(k<6?.147:.061)*check
- gun.rotation.z-=(k<6?.76:1.08)*check
- gun.rotation.y+=(k<6?.99:.76)*check
+ gun.position.z-=(guns[k].slot===0?.147:.061)*check
+ gun.rotation.z-=(guns[k].slot===0?.76:1.08)*check
+ gun.rotation.y+=(guns[k].slot===0?.99:.76)*check
  gun.rotation.x+=.22*check
+ this.lower+=((me.using?1:0)-this.lower)*(1-Math.exp(-dt*16))
+ gun.position.y-=.36*this.lower;gun.rotation.x-=.35*this.lower
  let cycle=0
- if(k>=6){
+ if(isPistol(k)||k===8){
  if(k===8){
  const phase=clamp((s.time-me.swingAt)/(me.heavy?.56:.34),0,1),swing=Math.sin(PI*phase)
  gun.rotation.z+=.43;gun.rotation.y+=.57;gun.position.y+=.006;gun.position.z-=.04
@@ -1005,7 +1102,7 @@ export class View{
  this.nextLight=t+.08
  this.coverTarget=1
  for(const b of blocks)if(b.h>cam.position.y&&rayBox(me.x,cam.position.y,me.z,-54,70,40,b)<Infinity){
- this.coverTarget=arena===0?.64:.36;break
+ this.coverTarget=themeOf(arena)===0?.64:.36;break
  }
  }
  this.exposure+=(this.coverTarget-this.exposure)*(1-Math.exp(-13*dt))

@@ -1,6 +1,6 @@
 import {allies} from './arsenal.js'
 import {drop,eye} from './motion.js'
-import {blocks,clamp,rayBox} from './sim.js'
+import {blocks,clamp,rayBox,limit} from './sim.js'
 export const types=['Frag','Flash','Smoke']
 export const hotkeys=['G','Q','X']
 export const rgb=['#ff813c','#ffe391','#b7d5e2']
@@ -31,8 +31,8 @@ function flight(q,dt){
  if(x<=b.x1-.084||x>=b.x2+.084){q.x=x;q.vx*=-.45}
  else {q.z=z;q.vz*=-.45}
  }
- if(Math.abs(q.x)>52.75){q.x=x;q.vx*=-.55}
- if(Math.abs(q.z)>52.75){q.z=z;q.vz*=-.55}
+ if(Math.abs(q.x)>limit+.75){q.x=x;q.vx*=-.55}
+ if(Math.abs(q.z)>limit+.75){q.z=z;q.vz*=-.55}
  if(q.y<floor+.085){
  q.y=floor+.085;q.vy*=-.34;q.vx*=.59;q.vz*=.59
  if(Math.abs(q.vy)<.5&&q.vx*q.vx+q.vz*q.vz<.25)q.still=true

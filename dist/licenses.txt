@@ -464,6 +464,9 @@ The Free Firearm Sound Library, via the [FPS Asset Kit collection](https://githu
 | Tikka T3 | W_24P |
 | Walther PPQ | X_31P |
 | M1911 | A_34P |
+| MP5SD | Quieter, lower-pitched variation of G_24P |
+| FAL | Lower-pitched variation of U_14P |
+| AUG A3 | Higher-pitched variation of D_32P |
 
 Fantozzi, SandL1, SandR1, StoneL1 and StoneR1 footsteps, via the same collection.
 

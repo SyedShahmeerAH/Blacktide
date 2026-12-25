@@ -1,13 +1,13 @@
 // A single overhead map carries stains, traffic wear, lamp pools and contact
 // shadows. Both renderers sample it and use the same map-space coordinates.
-export function pavement(g,img,id,n,blocks,stone=false){
+export function pavement(g,img,id,n,blocks,stone=false,region={}){
  let seed=384+id
  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
  const tile=(i,x,y,w,h)=>{
  const a=img.width/2,b=img.height/2
  g.drawImage(img,(i&1)*a+5,(i>>1)*b+5,a-10,b-10,x,y,w,h)
  }
- const world=107,s=n/world,wet=id===0,snow=id===2
+ const world=(region.half??52)*2+3,s=n/world,wet=id===0,snow=id===2
  const mark=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(x,y,w,h)}
  const patch=(x,y,rx,ry,c)=>{
  g.save();g.translate(x,y);g.scale(rx,ry)
@@ -15,7 +15,7 @@ export function pavement(g,img,id,n,blocks,stone=false){
  l.addColorStop(0,c);l.addColorStop(1,c.slice(0,7)+'00')
  mark(-1,-1,2,2,l);g.restore()
  }
- const grid=stone?29:wet?9:11,len=n/grid
+ const grid=Math.round((stone?29:wet?9:11)*world/107),len=n/grid
  for(let y=0;y<grid;y++)for(let x=0;x<grid;x++){
  g.save();g.translate((x+.5)*len,(y+.5)*len)
  g.scale(x%2?-1:1,y%2?-1:1)
@@ -28,6 +28,7 @@ export function pavement(g,img,id,n,blocks,stone=false){
  g.globalCompositeOperation='source-over'
  if(id===1&&!stone)mark(0,0,n,n,'#d4c2a9a1')
  g.translate(n/2,n/2);g.scale(s,s)
+ g.save();g.scale(world/107,world/107)
  for(let j=0;j<120;j++){
  const radius=2+random()*10
  patch(random()*106-53,random()*106-53,radius,radius*.75,wet?'#101a2d4a':snow?'#ecfaff9b':'#f6c48961')
@@ -86,6 +87,7 @@ export function pavement(g,img,id,n,blocks,stone=false){
  const x=random()*106-53,z=random()*106-53
  mark(x,z,random()*.14+.047,.05,random()>.25?'#15171e36':'#ffe7c329')
  }
+ g.restore()
  for(const b of blocks){
  const w=b.w,d=b.d
  // Cast toward the opposite side of the sun, covering the whole footprint.
@@ -108,5 +110,18 @@ export function pavement(g,img,id,n,blocks,stone=false){
  mark(x+(w>d?(random()-.5)*1.8:r*a),z+(w>d?r*a:(random()-.5)*1.8),.28*random()+.045,.046,'#ffb86247')
  }
  }
+ }
+ for(const [i,site] of (region.sites||[]).entries()){
+ g.save();g.translate(site.x,site.z)
+ g.strokeStyle=g.fillStyle=i?(wet?'#68dbea':'#087189'):(wet?'#ffc447':'#bc421d')
+ g.globalAlpha=.86;g.lineWidth=.34;g.setLineDash([1.58,.51])
+ g.beginPath();g.arc(0,0,site.r,0,2*Math.PI);g.stroke()
+ g.font='bold 3.6px sans-serif';g.textAlign='center'
+ for(let k=0;k<2;k++){
+ g.fillText(site.name,0,5.45)
+ for(const d of [-1,1])g.fillRect(d*2.5-.14,3.1,.28,2.4)
+ g.rotate(Math.PI)
+ }
+ g.restore()
  }
 }

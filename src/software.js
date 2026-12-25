@@ -1,3 +1,4 @@
+import {themeOf} from './maps.js'
 // Software rasterizer for browsers without WebGL 2. Reuses the scene graph,
 // drawing near-clipped triangles with a reciprocal-depth buffer and perspective UVs.
 import {Matrix4,Color,Vector3,Frustum,Box3} from 'three'
@@ -139,7 +140,7 @@ export class SoftRenderer{
  const local=this.gun&&o.userData.contact&&count>=192
  const bounds=local?localClip.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,matrix)):clip
  const batches=local?sections(g):o.userData.batches,fixed=o.userData.light
- const cool=arena===0&&!m.isMeshBasicMaterial
+ const cool=themeOf(arena)===0&&!m.isMeshBasicMaterial
  const tintR=cool?(this.gun?.94:.69):1,tintG=cool?(this.gun?1:.8):1,tintB=cool?(this.gun?1.14:.96):1
  const gunLight=1.1*(this.gunLight||1)
  const contact=o.userData.contact
@@ -256,7 +257,7 @@ export class SoftRenderer{
  let k=(cy-ay)/det,l=(ay-by)/det,m=(ax-cx)/det,n=(bx-ax)/det
  let dx=(zb-za)*k+(zc-za)*l,du=(ub-ua)*k+(uc-ua)*l,dv=(vb-va)*k+(vc-va)*l
  let dy=(zb-za)*m+(zc-za)*n,eu=(ub-ua)*m+(uc-ua)*n,ev=(vb-va)*m+(vc-va)*n
- let r=this.r*(1-fog),g=this.g*(1-fog),b=this.b*(1-fog),red=fog*(arena?181:89),green=fog*(arena?199:118),blue=fog*(arena?209:148)
+ let r=this.r*(1-fog),g=this.g*(1-fog),b=this.b*(1-fog),red=fog*(themeOf(arena)?181:89),green=fog*(themeOf(arena)?199:118),blue=fog*(themeOf(arena)?209:148)
  let solid=0xff000000|Math.min(255,255*r+red)|Math.min(255,255*g+green)<<8|Math.min(255,255*b+blue)<<16
  for(let y=ymin;y<=ymax;y++){
  let x1=Infinity,x2=-Infinity

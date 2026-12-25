@@ -1,6 +1,6 @@
 import {outlet} from './muzzle.js'
 import {guns,allies} from './arsenal.js'
-import {blocks,rayBox} from './sim.js'
+import {blocks,rayBox,limit} from './sim.js'
 import {eye,drop} from './motion.js'
 import {pattern} from './spread.js'
 // Intersect the swept segment with a capped vertical cylinder. Time is normalized
@@ -63,7 +63,8 @@ export function shoot(game,p,i){
  game.event('shot',p.id,p.gun,blocked)
  const reach=blocked?Math.max(0,obstruction.t-.0001):1
  const x=start.x+dx*reach,y=start.y+dy*reach,z=start.z+dz*reach
- const d=blocked?56:Math.max(forward+.25,Math.min(1,contact(game,sight,fx*56,fy*56,fz*56).t)*56)
+ const sightline=limit+4
+ const d=blocked?sightline:Math.max(forward+.25,Math.min(1,contact(game,sight,fx*sightline,fy*sightline,fz*sightline).t)*sightline)
  const ax=sight.x+fx*d-x,ay=sight.y+fy*d-y,az=sight.z+fz*d-z
  const axis={a:Math.atan2(ax,-az),b:Math.atan2(ay,Math.hypot(ax,az))}
  pattern(p,i.ads,(vx,vy,vz,n)=>{
@@ -99,7 +100,7 @@ export function advance(game,dt){
  const {t,hit,head,surface}=contact(game,b,dx,dy,dz),k=Math.min(1,t)
  const x=b.x,y=b.y,z=b.z
  b.x+=dx*k;b.y+=dy*k;b.z+=dz*k;b.vy-=9.8*dt;b.dist+=g.speed*k*dt
- const ended=t<=1||b.dist>135||Math.abs(b.x)>54||Math.abs(b.z)>54
+ const ended=t<=1||b.dist>limit*3||Math.abs(b.x)>limit+2||Math.abs(b.z)>limit+2
  if(b.trail&&(b.trace||traces.length<48)){
  if(!b.trace)traces.push(b.trace=[0,b.owner.id,0,0,0,0,0,0,0,b.gun,0,0,0])
  const a=b.trace

@@ -1,3 +1,5 @@
+import {radar,objectiveHUD} from './objectiveHud.js'
+import {glass,magnified} from './optic.js'
 import {radius} from './spread.js'
 import {allies,teams} from './arsenal.js'
 import {size,types,rgb} from './ordnance.js'
@@ -19,6 +21,7 @@ function line(x,y,u,v,color,w=1){
  c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke()
 }
 function map(s,p,r,x,y){
+ if(s.device)return radar(c,s,p,r,x,y,blocks)
  c.save();c.translate(x,y);c.beginPath();c.arc(0,0,r,0,tau);c.fillStyle='#061216df';c.fill();c.strokeStyle='#ecfcffb0';c.lineWidth=2;c.stroke();c.clip()
  c.scale(r/32,r/32);c.rotate(-p.a);c.translate(-p.x,-p.z)
  if(!chart||chartMap!==s.map){
@@ -30,7 +33,7 @@ function map(s,p,r,x,y){
  c=screen
  }
  c.drawImage(chart,-53,-53,106,106)
- if(s.mode!==2)for(let [j,q] of items.entries())if(s.loot[j]<=s.time)rect(q.x-1,q.z-1,2,2,q.t?'#57e094':'#6fd9ff')
+ if(s.mode<2)for(let [j,q] of items.entries())if(s.loot[j]<=s.time)rect(q.x-1,q.z-1,2,2,q.t?'#57e094':'#6fd9ff')
  c.beginPath();c.rect(-150,-150,300,300);c.arc(0,0,s.radius,0,tau,true);c.fillStyle='#e94c2599';c.fill('evenodd')
  c.beginPath();c.arc(0,0,s.radius,0,tau);c.strokeStyle='#ffb764';c.lineWidth=.55;c.stroke()
  for(let q of s.clouds)dot(q.x,q.z,size(q,s.time),'#cedad880')
@@ -44,6 +47,8 @@ export function hud(s,p,fx,mode,mobile){
  let x=W/2,y=H/2,h=clamp(H/800,.72,1.22),r=Math.min(W*.14,86*h),pad=23*h,small=W<720||H<520
  if(mobile){r=Math.min(r,Math.min(W*.108,H*.126));pad=12}
  c.clearRect(0,0,W,H)
+ const scope=magnified(p.gun)&&fx.lens>.47
+ if(scope)glass(c,W,H,p.gun,fx.lens)
  let haze=0
  for(let q of s.clouds){
  const d=Math.hypot(p.x-q.x,p.z-q.z,p.y-q.y)
@@ -60,20 +65,21 @@ export function hud(s,p,fx,mode,mobile){
  c.save();c.translate(x,y);c.rotate(fx.from-p.a);c.beginPath();c.arc(0,0,110*h,-1.92,-1.22);c.lineWidth=7;c.strokeStyle='#ff4321';c.stroke();c.restore()
  }
  map(s,p,r,pad+r,pad+r)
- if(fx.rate){
+ if(fx.rate&&(!mobile||W>700)){
  const right=mobile?W-138:W-pad-173,top=mobile?21:pad+6
  rect(right-54,top,54,19,'#08151cd9')
  txt(fx.rate+' FPS',right-27,top+14,13,'#b1ffdf','center')
  }
  let rem=Math.max(0,Math.ceil((mode?180:95)-Math.max(0,s.time)))
- if(mode===2){
+ if(s.device)objectiveHUD(s,p,fx,mobile,W,H,txt,rect)
+ else if(mode===2){
  const countdown=Math.max(0,Math.ceil(s.deadline-s.time)),nx=mobile&&W<500?pad+r:x
  const top=mobile&&W<500?pad+2*r+17:27
  txt('R'+s.round+'   '+s.scores.join(' – ')+'   '+countdown+'s',nx,top,small?15:22,'white','center')
  txt(teams[p.team].toUpperCase()+'  /  '+s.phase.toUpperCase(),nx,top+18,small?13:16,'#8be3ff','center')
  if(s.phase==='post')txt(s.won<0?'DRAW':teams[s.won].toUpperCase()+' WINS',x,y-47,31,'#ffb37a','center','Anton')
  }else txt(mode?'FIRST TO 10   '+Math.floor(rem/60)+':'+String(rem%60).padStart(2,'0'):s.time<10?'ZONE CLOSES IN  '+Math.ceil(10-s.time)+'s':'ZONE   '+Math.ceil(s.radius)+' m',pad+r,2*r+pad+18,mobile?12:16,mode?'#fff':'#ffac6d','center')
- if(!small&&mode!==2){
+ if(!small&&mode<2){
  let dir=((p.a*180/PI)%360+360)%360
  for(let j=-10;j<=10;j++){
  let deg=Math.floor(dir/5)*5+j*5,xx=x+(deg-dir)*4
@@ -85,7 +91,7 @@ export function hud(s,p,fx,mode,mobile){
  let alive=s.players.filter(q=>q.hp>0).length,leader=Math.max(...s.players.map(q=>q.k))
  if(!mobile){
  rect(W-pad-161,pad,161,32,'#07141aca')
- txt(mode===2?s.players.filter(q=>q.team===p.team&&q.hp>0).length+' ALLIES':mode?leader+' TOP':alive+' ALIVE',W-pad-148,pad+22,17)
+ txt(mode>=2?s.players.filter(q=>q.team===p.team&&q.hp>0).length+' ALLIES':mode?leader+' TOP':alive+' ALIVE',W-pad-148,pad+22,17)
  txt(p.k+' KILLS',W-pad-12,pad+22,17,'#ff9555','right')
  }
  if(!small)fx.feed.slice(-4).forEach((q,i)=>txt(q.msg,W-pad,pad+59+i*23,16,q.col,'right'))
@@ -109,32 +115,26 @@ export function hud(s,p,fx,mode,mobile){
  txt('/ '+guns[p.gun].mag,W-pad,base,20,'#dae1e0','right')
  }
  const k=fx.keys.names
- txt('$'+p.cash+(mode!==2||s.phase==='buy'?'    '+k.buy+'  BUY':''),pad,base-82,18,'#86ffbc')
+ txt('$'+p.cash+(mode<2||s.phase==='buy'?'    '+k.buy+'  BUY':''),pad,base-82,18,'#86ffbc')
  if(!small){
  txt([k.primary,k.sidearm,k.blade].map((v,j)=>v+' '+(guns[p.slots[j]]?.name||'—')).join('    '),W-pad,base-73,16,'white','right')
  txt(k.inspect+'   INSPECT     ESC   MENU',W-pad,base-94,14,'#e0e9ec','right')
  }
  }
- if(!fx.ads){
+ if(!fx.ads&&!scope){
  let gap=p.gun===8?6:Math.min(50,3+radius(p,false)*H*.5/Math.tan((fx.fov||74)*PI/360)+fx.flash*13)
  for(let s of [-1,1])for(let [width,col] of [[3,'#0008'],[1.6,'white']]){
  line(x+gap*s,y,x+(gap+8)*s,y,col,width);line(x,y+gap*s,x,y+(gap+8)*s,col,width)}
  }
- dot(x,y,2.5,'#070a0c88');dot(x,y,fx.ads?2:1.45,fx.ads?'#ff4825':'#fff')
+ if(!scope){dot(x,y,2.5,'#070a0c88');dot(x,y,fx.ads?2:1.45,fx.ads?'#ff4825':'#fff')}
  if(fx.hit>0)for(let i of [-1,1])for(let j of [-1,1])line(x+i*6,y+j*6,x+i*13,y+j*13,fx.kill?'#ff5423':fx.shield?'#57d5ff':'white',2.4)
  if(!mobile&&p.duck>.48&&p.hp>0)txt('CROUCHED',pad,base-59,15,'#ffa064')
  if(p.reload>0)txt('RELOADING',x,y+70,18,'#fff','center')
- if(fx.msgTime>0)txt(fx.msg,x,y+102,21,'#ffb16b','center')
+ if(fx.msgTime>0&&!p.using)txt(fx.msg,x,y+102,21,'#ffb16b','center')
  if(storm)txt('OUTSIDE ZONE   /   MOVE IN',x,H*.25,22,'#ff8345','center')
  if(s.time<0){
  txt(Math.ceil(-s.time),x,y-48,54,'#fff','center','Anton')
- if(mode===2){
- const countdown=Math.max(0,Math.ceil(s.deadline-s.time)),nx=mobile&&W<500?pad+r:x
- const top=mobile&&W<500?pad+2*r+17:27
- txt('R'+s.round+'   '+s.scores.join(' – ')+'   '+countdown+'s',nx,top,small?15:22,'white','center')
- txt(teams[p.team].toUpperCase()+'  /  '+s.phase.toUpperCase(),nx,top+18,small?13:16,'#8be3ff','center')
- if(s.phase==='post')txt(s.won<0?'DRAW':teams[s.won].toUpperCase()+' WINS',x,y-47,31,'#ffb37a','center','Anton')
- }else txt(mode?'FIRST TO 10 KILLS':'LAST OPERATOR STANDING',x,y+45,21,'white','center')
+ txt(mode?'FIRST TO 10 KILLS':'LAST OPERATOR STANDING',x,y+45,21,'white','center')
  if(!mobile&&!small)txt(fx.keys.line,x,H*.79,Math.min(17,W*1.83/fx.keys.line.length),'white','center')
  }else if(p.hp<=0&&mode===1)txt('REDEPLOY IN '+Math.max(1,Math.ceil(p.dead+3-s.time)),x,y-48,32,'#fff','center','Anton')
  if(!mobile&&W>600){
@@ -166,7 +166,7 @@ export function hud(s,p,fx,mode,mobile){
  txt('OPERATOR',x-bw/2+20,top+26);txt('KILLS     DAMAGE',x+bw/2-20,top+26,16,'#ff9d51','right')
  s.players.slice().sort((a,b)=>b.k-a.k||b.damage-a.damage).forEach((a,j)=>{
  let yy=top+44+j*step,col=a===p?'#ff9d51':a.hp<=0?'#abb4b5':'#fff'
- txt((mode===2?teams[a.team]+'   /   ':'')+a.name+(a.bot?'   [BOT]':''),x-bw/2+20,yy,16,col);txt(a.k,x+bw/2-98,yy,16,col);txt(Math.round(a.damage),x+bw/2-20,yy,16,col,'right')
+ txt((mode>=2?teams[a.team]+'   /   ':'')+a.name+(a.bot?'   [BOT]':''),x-bw/2+20,yy,16,col);txt(a.k,x+bw/2-98,yy,16,col);txt(Math.round(a.damage),x+bw/2-20,yy,16,col,'right')
  })
  }
  if(s.time>=0&&p.hp>0&&p.blind>s.time&&!fx.watch)fx.retina.render(c,fx.canvas,W,H,s.time,fx.dim)

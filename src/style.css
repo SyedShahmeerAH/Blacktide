@@ -164,3 +164,9 @@ input[type=range]{max-width:44%;accent-color:var(--hot)}input[type=checkbox]{acc
 @media(min-width:760px) and (orientation:landscape){
  #mobile .nades,#mobile .belt{left:max(calc(var(--l) + 289px),37.5%)}
 }
+
+.armory .primary{position:sticky;bottom:0;z-index:1}
+.armory .till{position:sticky;top:0;z-index:1;background:#0c1921}
+#mobile [data-key=use]{width:108px;height:45px;left:50%;top:58%;transform:translateX(-50%);background:#211810e8;color:#ffb576;border:2px solid var(--hot);border-radius:5px}
+#mobile [data-key=drop]{top:max(59px,calc(env(safe-area-inset-top) + 49px));right:var(--edge);border-radius:5px;width:56px;height:38px}
+@media(max-height:480px) and (min-width:545px){.armory .primary{grid-column:2}.armory .receipt{grid-column:1}}
